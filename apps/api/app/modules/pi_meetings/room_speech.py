@@ -37,7 +37,7 @@ from app.modules.pi_meetings import (
 )
 from app.modules.pi_meetings.recording_routes import join_spoken_digits
 from app.modules.pi_meetings.room_turns import Mode, RoomState, Utterance
-from app.modules.pi_meetings.room_vad import Turn
+from app.modules.pi_meetings.room_vad import Turn, rms
 from app.shared.scope import WorkspaceScope
 
 logger = logging.getLogger(__name__)
@@ -148,6 +148,9 @@ def split_sentences(text: str) -> list[str]:
     return chunks or [text]
 
 
+# an early reading counts for the whole turn when what came after it is only a pause
+EARLY_TAIL_S = 1.5
+EARLY_TAIL_RMS = 200.0
 SPEECH_CACHE_MAX = 32  # fixed lines (the introduction) are kept as audio so they start at once
 PIECE_S = 0.2  # pi's audio goes out in pieces this long; a cut-off takes effect at the next one
 HEARD_CHARS = 600
@@ -310,6 +313,7 @@ class RoomSpeech:
         self.screen: Callable[[], tuple[bool, str]] = lambda: (False, "")
         self._cut = asyncio.Event()
         self.speaking = False
+        self._pre: dict[str, tuple[bytes, asyncio.Task[str]]] = {}  # early readings by speaker
         self._began = 0.0  # monotonic time pi began the line it is saying
         self._protected = False  # the line being said is the AI disclosure
 
@@ -500,8 +504,40 @@ class RoomSpeech:
         facts = " ".join(self.session.facts)[-STT_FACT_CHARS:]
         return " ".join(part for part in (STT_HINT, STT_PLACES, facts) if part)
 
+    def prehear(self, turn: Turn) -> None:
+        """Start reading a turn that is probably over (its speaker paused), before the pause ends.
+        Only with the stream upgrade. The reading is used if the turn then ends with nothing but
+        quiet added to it, and dropped (never used) if the person went on talking."""
+        if "stream" not in self.session.settings.fast or turn.speaker_id in self._pre:
+            return
+        task: asyncio.Task[str] = asyncio.ensure_future(self._hear_now(turn))
+        self._pre[turn.speaker_id] = (turn.pcm, task)
+
     async def hear(self, turn: Turn) -> str:
         """The words of one finished turn, redacted. Empty when it could not be read."""
+        early = self._pre.pop(turn.speaker_id, None)
+        if early is not None:
+            pcm, task = early
+            tail = turn.pcm[len(pcm) :]
+            # the same audio, with only a pause after it: the early reading is this turn's reading
+            if (
+                turn.pcm.startswith(pcm)
+                and len(tail) <= EARLY_TAIL_S * turn.sample_rate * 2
+                and rms(tail) < EARLY_TAIL_RMS
+            ):
+                try:
+                    text = await task
+                except Exception:  # noqa: BLE001 - fall back to reading it again
+                    text = None
+                if text is not None:
+                    room_latency.count("early_read", 1)
+                    return text
+            else:
+                task.cancel()
+                room_latency.count("early_read", 0)
+        return await self._hear_now(turn)
+
+    async def _hear_now(self, turn: Turn) -> str:
         if 0 < turn.peak < STT_MIN_PEAK:
             return ""
         audio = wav(resample(turn.pcm, turn.sample_rate, STT_RATE), STT_RATE)

@@ -118,6 +118,7 @@ class RoomRun:
         self.cutter.guard = self.speech.speaking  # pi's own echo is not a person
         for turn in self.cutter.feed(speaker_id, frame, self.clock()):
             self._start(turn)
+        self._read_ahead(speaker_id)
         if self.speech.barge_ready(self.cutter.talking_s()):
             self.speech.barge_in()  # a person is talking over pi: pi stops
         elif self.cutter.nod_ready(speaker_id) and len(self._tasks) < MAX_PENDING:
@@ -129,6 +130,8 @@ class RoomRun:
         """Called a few times a second: a turn whose frames stopped coming is finished here."""
         for turn in self.cutter.idle(self.clock()):
             self._start(turn)
+        for who in list(self.people):
+            self._read_ahead(who)
         if self.speech.barge_ready(self.cutter.talking_s()):
             self.speech.barge_in()
         self._ticks += 1
@@ -136,6 +139,15 @@ class RoomRun:
             task = asyncio.ensure_future(self.speech.nudge())
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+
+    def _read_ahead(self, speaker_id: str) -> None:
+        """A person paused long enough that their turn may be over: start reading it now, so the
+        words are ready when the pause really ends (the stream upgrade; a no-op without it)."""
+        if "stream" not in self.speech.session.settings.fast:
+            return
+        early = self.cutter.spec_snapshot(speaker_id, self.clock())
+        if early is not None:
+            self.speech.prehear(early)
 
     def report(self) -> dict[str, int]:
         """How many frames each person sent since the last report (counts only, no sound)."""
