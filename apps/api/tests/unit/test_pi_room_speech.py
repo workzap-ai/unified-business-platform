@@ -143,6 +143,26 @@ async def test_barge_in_cuts_pi_off_at_the_next_piece():
     assert not speech.speaking
 
 
+async def test_a_person_cannot_cut_pi_off_in_its_first_moment_or_during_the_disclosure():
+    """Found live: pi started, a customer mic (or a turn already running) cut it off at once, so
+    the AI disclosure never reached anyone and it was made again, again cut."""
+    import time
+
+    from app.modules.pi_meetings import room_speech
+
+    speech, _, _, _ = build()
+    assert not speech.barge_ready(5.0)  # pi is not speaking
+    speech.speaking = True
+    speech._began = time.monotonic()
+    assert not speech.barge_ready(5.0)  # its first moment is not interruptible
+    speech._began = time.monotonic() - room_speech.BARGE_GRACE_S - 0.1
+    assert speech.barge_ready(5.0) and not speech.barge_ready(0.1)
+    speech._protected = True  # the AI disclosure is said whole
+    assert not speech.barge_ready(5.0)
+    speech.barge_in()  # a mute still stops it at once
+    assert speech._cut.is_set()
+
+
 async def test_speech_to_text_down_is_silence_not_a_crash():
     manager = Manager()
     manager.fail_stt = True

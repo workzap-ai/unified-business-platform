@@ -15,6 +15,7 @@ import io
 import logging
 import os
 import re
+import time
 import wave
 from array import array
 from collections.abc import Awaitable, Callable
@@ -89,6 +90,9 @@ NUDGE_CAP = 4  # per call
 NUDGE_LINES = {"en": "Take your time.", "ur": "آپ آرام سے بتائیں۔"}
 PACE_LEAD_S = 0.4  # how much audio pi keeps queued ahead of the clock
 BARGE_S = 0.35  # a person must talk this long, without a break, to stop pi
+# pi's first second is not interruptible, and neither is the AI disclosure: a customer's mic that
+# picks pi's own voice up (or a turn already running when pi began) must not cut it off at once
+BARGE_GRACE_S = 1.2
 FILLER_AFTER_S = 1.0  # a sound like 'mm-hm' only when the answer takes longer than this
 INTRO_AFTER_S = 4.0  # a silent customer who spoke first gets the introduction on its own
 SUMMARY_EVERY = 8  # pi's answers between two summaries of the call
@@ -249,6 +253,8 @@ class RoomSpeech:
         self.screen: Callable[[], tuple[bool, str]] = lambda: (False, "")
         self._cut = asyncio.Event()
         self.speaking = False
+        self._began = 0.0  # monotonic time pi began the line it is saying
+        self._protected = False  # the line being said is the AI disclosure
 
     async def _phase(self, phase: str) -> None:
         """Tell the room what pi is doing now. A failure to tell never stops pi."""
@@ -260,6 +266,16 @@ class RoomSpeech:
                 await self.on_phase(phase)
             except Exception:  # noqa: BLE001
                 logger.warning("room_phase_not_sent")
+
+    def barge_ready(self, talking_s: float) -> bool:
+        """True when a person has talked long enough, and pi has been speaking long enough, that
+        pi should stop. A mute does not use this: it calls `barge_in` at once."""
+        return (
+            self.speaking
+            and not self._protected
+            and talking_s >= BARGE_S
+            and time.monotonic() - self._began >= BARGE_GRACE_S
+        )
 
     def barge_in(self) -> None:
         """Someone started talking: pi stops at the next piece."""
@@ -672,7 +688,11 @@ class RoomSpeech:
                 state.carry[turn.speaker_id] = (heard, now)
                 return "someone_speaking"
             state.history.append(voice.Said(False, heard))
-            said = await self._say(line)
+            self._protected = decision.action == "disclose"
+            try:
+                said = await self._say(line)
+            finally:
+                self._protected = False
             if said == "none":
                 return "not_spoken"
             if said == "cut":
@@ -730,6 +750,7 @@ class RoomSpeech:
             waited += 0.1
         await self._out_lock.acquire()
         self.speaking = True
+        self._began = time.monotonic()
         await self._phase("speaking")
         if self.on_say is not None and not filler:
             try:
