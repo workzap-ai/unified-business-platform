@@ -66,6 +66,9 @@ class RoomState:
     someone_speaking: bool
     customers: int  # different non-staff people in the room right now
     intake: bool  # the meeting lets pi lead the conversation with a lone customer
+    # this customer called pi by name earlier in the call: alone with pi, they are talking to
+    # pi even when a later turn does not say the name
+    engaged: bool = False
     # pi's last question was "Am I speaking with <name>?" and nobody has answered yet: even a short
     # "yes" from the lone customer is a reply to pi, not a murmur
     answering: bool = False
@@ -108,8 +111,13 @@ BHAI = re.compile(
 )
 
 
+# "پی" alone is also a verb ("پی لیا", drank): it counts only as the whole turn or set off by a
+# comma or a stop (found live: a customer said just "پی." and pi stayed silent)
+URDU_PI_ALONE = re.compile(r"^\s*پی\s*(?:[,.!?،؟۔]|$)")
+
+
 def addressed(text: str) -> bool:
-    return bool(NAME.search(text) or SPELLED.search(text))
+    return bool(NAME.search(text) or SPELLED.search(text) or URDU_PI_ALONE.search(text))
 
 
 def asks_quiet(text: str) -> bool:
@@ -147,7 +155,9 @@ def decide(utterance: Utterance, state: RoomState) -> Decision:
         or state.replying
         or (state.resumed and not is_filler(utterance.text))
     )
-    lone_customer = state.intake and state.customers == 1 and not from_staff and enough
+    lone_customer = (
+        (state.intake or state.engaged) and state.customers == 1 and not from_staff and enough
+    )
     # with more people pi still introduces itself on its own (everyone should know an AI is
     # in the room, whoever speaks first), and afterwards it answers whoever answers its own
     # question; people talking among themselves, unaddressed, are left alone

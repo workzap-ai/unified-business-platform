@@ -107,6 +107,29 @@ def test_intake_speaks_after_a_lone_customers_turn_only() -> None:
     assert decide(say(turn), BASE).reason == "not_addressed"  # intake is off
 
 
+def test_a_lone_customer_who_called_pi_keeps_talking_with_pi_without_the_name() -> None:
+    """Found live: pi asked 'what does your business do?', the customer answered 'meri marketing
+    agency hai', and pi stayed silent for the rest of the call (intake was off)."""
+    engaged = replace(BASE, engaged=True)
+    turn = "meri marketing agency hai main AI banana chahta hoon"
+    assert decide(say(turn), engaged).action == "speak"
+    assert decide(say("ok hmm"), engaged).reason == "not_addressed"  # a murmur, still too short
+    assert decide(say(turn, "s_9"), engaged).reason == "not_addressed"  # staff talk
+    # with a second customer the talk may be between people again
+    assert decide(say(turn), replace(engaged, customers=2)).reason == "not_addressed"
+    assert decide(say(turn), BASE).reason == "not_addressed"  # never called pi
+
+
+@pytest.mark.parametrize("text", ["پی.", "پی", "پی، کیا آپ سن رہے ہیں؟"])
+def test_urdu_pi_alone_is_the_name(text: str) -> None:
+    assert addressed(text)
+
+
+@pytest.mark.parametrize("text", ["پی لیا", "میں نے چائے پی لی"])
+def test_urdu_pi_as_a_verb_is_not_the_name(text: str) -> None:
+    assert not addressed(text)
+
+
 def test_intake_also_starts_with_the_disclosure() -> None:
     state = replace(BASE, intake=True, disclosed=False)
     assert decide(say("my stock finishes every month and orders get late"), state).action == (

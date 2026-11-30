@@ -223,6 +223,10 @@ class Session:
     first_unheard_at: float | None = (
         None  # first short customer turn pi let pass, before its introduction
     )
+    # the customer who called pi by name: alone with pi, their next turns are talk with pi
+    # (found live: pi asked "what does your business do?", the answer did not say "pi", and
+    # pi stayed silent for the rest of the call)
+    engaged_with: str | None = None
     slow: bool = False  # the person asked pi to slow down: the voice is told so
     since_recap: int = 0  # pi's answers since it last summed up what it understood
     persona: str = ""  # the meeting's agent: focus and tone, below the rules (agents.py)
@@ -688,6 +692,7 @@ class RoomSpeech:
                     someone_speaking=self.someone_speaking() or self.speaking,
                     customers=self.customers(),
                     intake=state.settings.intake,
+                    engaged=state.engaged_with == turn.speaker_id,
                     answering=voice.confirm_state(state.history) == "pending",
                     waited_s=0.0
                     if state.disclosed or state.first_unheard_at is None
@@ -710,6 +715,8 @@ class RoomSpeech:
                 and not turn.speaker_id.startswith("s_")
             ):
                 state.first_unheard_at = now
+            if decision.reason == "named" and not turn.speaker_id.startswith("s_"):
+                state.engaged_with = turn.speaker_id
             if decision.action == "silent":
                 if decision.reason in CARRY_REASONS and not room_turns.is_filler(heard):
                     state.carry[turn.speaker_id] = (heard, now)  # may join this person's next piece
