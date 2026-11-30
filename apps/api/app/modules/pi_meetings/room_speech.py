@@ -697,6 +697,7 @@ class RoomSpeech:
                             wants_solution=state.wants_solution,
                             learned=state.facts,
                             on_screen=self.on_screen() if self.on_screen else "",
+                            sight_on=self.can_see_screen,
                         )
                     )
                     if quick:
