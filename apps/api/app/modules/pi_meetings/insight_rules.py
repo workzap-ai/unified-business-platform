@@ -18,6 +18,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from app.modules.pi.memory_ledger import redacted
+from app.modules.pi_meetings import grounding
 from app.modules.pi_meetings.models import INSIGHT_BASES, INSIGHT_KINDS
 
 MAX_INSIGHTS = 60
@@ -74,6 +75,8 @@ def validate(
     raw: Sequence[object],
     segments: Sequence[Segment],
     speakers: Iterable[str] = (),
+    *,
+    check_figures: bool = False,
 ) -> tuple[list[Insight], list[str]]:
     """The insights that may be shown to a reviewer, and why each dropped one was dropped.
 
@@ -111,6 +114,12 @@ def validate(
                 dropped.append("stated_without_source")
                 continue
             basis = "inferred"  # a summary is the model's own wording: never "stated"
+        if (
+            check_figures
+            and basis == "stated"
+            and not grounding.supported(text, (by_ordinal[r].text for r in refs))
+        ):
+            basis = "inferred"  # a figure the cited words do not contain was not stated
         owner = _norm(str(get(item, "owner_label")))
         due = " ".join(str(get(item, "due_text")).split())[:80]
         if basis != "stated":

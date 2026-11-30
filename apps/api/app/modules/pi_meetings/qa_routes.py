@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from app.ai.manager import build_llm_manager
 from app.modules.access.dependencies import Scope, Session
 from app.modules.audit.service import record
+from app.modules.pi.configuration import settings_row
 from app.modules.pi_meetings import qa
 from app.modules.pi_meetings.models import PiMeetingParticipant, PiMeetingSegment
 from app.modules.pi_meetings.routes import _gate, _meeting
@@ -40,9 +41,17 @@ async def ask_meeting(
     lines, part, partial = await transcript_part(session, scope, meeting.id, question)
     state = request.app.state
     manager = build_llm_manager(state.settings, state.http, state.sessions)
+    rules = (await settings_row(session, scope)).response_rules or {}
+    brain = rules.get("brain") or {}
     try:
         answer = await qa.ask(
-            manager, scope, question, part, partial=partial, language=meeting.language
+            manager,
+            scope,
+            question,
+            part,
+            partial=partial,
+            language=meeting.language,
+            check_figures=brain.get("meeting_ground_figures") is True,
         )
     except qa.AskFailed:
         raise BusinessRuleViolation(
