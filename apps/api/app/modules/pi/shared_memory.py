@@ -17,6 +17,7 @@ it is told the same things about the same customer, in the same words, under the
 """
 
 import json
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -39,6 +40,16 @@ RULE = (
     "disagree the newer is the current one. When it disagrees with what they just said, believe "
     "what they just said."
 )
+# added only when the block carries a record marked old (memory v2)
+OLD_RULE = (
+    " A record marked old was said more than a year ago: do not state it as current. Only if "
+    "your reply needs it, and no other question is due, it may be your one question, as the last "
+    "sentence; never ask about it twice in a chat. In a document write it as 'as of <when>'."
+)
+STALE_DAYS = 365
+# only something the owner said or confirmed can make an older value of the same fact
+# out of date: a pi guess never replaces what they told us
+CAN_REPLACE = frozenset({"owner_said", "confirmed"})
 
 
 def _fit(block: dict[str, Any], cap: int) -> dict[str, Any]:
@@ -53,25 +64,37 @@ def _fit(block: dict[str, Any], cap: int) -> dict[str, Any]:
 
 
 def _mark_replaced(out: list[dict[str, Any]]) -> None:
-    """When a stated fact (same source and kind, e.g. `staff`) appears with two different texts, the
-    older dated one is flagged `replaced` so a model reads the newer value as the current one and
-    does not blend the two. Only dated facts and corrections are compared; nothing is dropped."""
-    newest: dict[tuple[str, str], dict[str, Any]] = {}
+    """When a fact of one kind (its key, e.g. `staff`) appears with two different texts, the older
+    dated one is flagged `replaced` so a model reads the newer value as the current one and does
+    not blend the two. Only facts are compared: every correction has the kind "correction"
+    whatever field it changed, and its text already says what it was before, so comparing
+    corrections marked unrelated ones (rule-auditor, 2026-11-30). Only a value the owner said or
+    confirmed can replace another; a pi guess never does. Nothing is dropped."""
+    newest: dict[str, dict[str, Any]] = {}
     for r in out:
-        if r["source"] in ("facts", "corrections") and r.get("when"):
-            key = (r["source"], r["kind"])
-            if key not in newest or r["when"] > newest[key]["when"]:
-                newest[key] = r
+        if r["source"] == "facts" and r.get("when") and r.get("status") in CAN_REPLACE:
+            if r["kind"] not in newest or r["when"] > newest[r["kind"]]["when"]:
+                newest[r["kind"]] = r
     for r in out:
-        key = (r["source"], r["kind"])
-        top = newest.get(key)
+        top = newest.get(r["kind"])
         if (
-            top is not None
+            r["source"] == "facts"
+            and top is not None
             and r.get("when")
             and r["when"] < top["when"]
             and r["text"] != top["text"]
         ):
             r["replaced"] = True
+
+
+def _mark_old(out: list[dict[str, Any]], today: date) -> None:
+    """A dated record older than STALE_DAYS is flagged `old`: the model is told to check it is
+    still true before an answer depends on it. Nothing is dropped or changed."""
+    cutoff = (today - timedelta(days=STALE_DAYS)).isoformat()
+    for r in out:
+        when = r.get("when")
+        if when and when < cutoff and not r.get("replaced"):
+            r["old"] = True
 
 
 def _compact(
@@ -95,6 +118,7 @@ def _compact(
             out.append(item)
     if v2:
         _mark_replaced(out)
+        _mark_old(out, date.today())
     ranked = memory_rank.order([{**o, "at": o.get("when", "")} for o in out], query, loops=v2)
     return [{k: v for k, v in o.items() if k != "at"} for o in ranked[:MAX_RECORDS]]
 
@@ -164,4 +188,7 @@ def attach(payload: dict[str, Any], block: dict[str, Any]) -> dict[str, Any]:
 
 def system_line(block: dict[str, Any]) -> str:
     """The rule to add to the system prompt with the block ('' when there is no block)."""
-    return "\n" + RULE if block else ""
+    if not block:
+        return ""
+    old = any(isinstance(r, dict) and r.get("old") for r in block.get("records") or [])
+    return "\n" + RULE + (OLD_RULE if old else "")
