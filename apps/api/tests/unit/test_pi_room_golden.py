@@ -66,15 +66,15 @@ class Scripted:
 class Call:
     """What `room_speech` does for one turn, without audio."""
 
-    def __init__(self, model, *, smart=True):
-        self.model, self.smart = model, smart
+    def __init__(self, model, *, smart=True, lead=False):
+        self.model, self.smart, self.lead = model, smart, lead
         self.history, self.facts, self.ideas_log = [OPENING], [], []
         self.ledger = room_ledger.Ledger()
         self.ideas = 0
         self.said: list[voice.Spoken] = []
 
     async def owner_says(self, text):
-        if self.smart:
+        if self.smart or self.lead:
             self.ledger.observe_owner(text)
         out = await voice.reply_to(
             self.model,
@@ -84,8 +84,9 @@ class Call:
             learned=self.facts,
             ideas_given=self.ideas,
             ideas_log=self.ideas_log,
-            ledger=self.ledger if self.smart else None,
-            unclear=self.smart and room_ledger.low_confidence(text),
+            ledger=self.ledger if (self.smart or self.lead) else None,
+            unclear=(self.smart or self.lead) and room_ledger.low_confidence(text),
+            lead=self.lead,
         )
         self.history.append(voice.Said(False, text))
         if out.text:
@@ -93,7 +94,7 @@ class Call:
         if out.idea:
             self.ideas += out.idea_count
             self.ideas_log.append(out.text)
-        if self.smart:
+        if self.smart or self.lead:
             self.ledger.record_reply(out.text)
         self.said.append(out)
         self.model.next_turn()
