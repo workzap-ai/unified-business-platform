@@ -19,7 +19,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.modules.pi import shared_memory  # noqa: E402
+from app.modules.pi import memory_rank, shared_memory  # noqa: E402
 
 TOPICS = (
     "the delivery van broke down again on monday",
@@ -189,19 +189,80 @@ CASES = [
         [fact("business", "cloth shop"), *noise(10)],
         lambda b: position(b, "cloth shop") == 0,
     ),
+    Case(
+        "open-loop",
+        "a promise made earlier is surfaced even when the greeting shares no word with it",
+        "good morning, how are you",
+        [
+            {
+                "source": "meetings",
+                "kind": "commitment",
+                "status": "owner_said",
+                "text": "the owner will send the product sheet by friday",
+                "at": "2025-01-20",
+            },
+            *noise(),
+        ],
+        lambda b: position(b, "product sheet") < 3,
+        extra={"v2": True},
+    ),
+    Case(
+        "supersede",
+        "an older value of the same fact is marked replaced when a newer one exists",
+        "how many staff do we have",
+        [
+            {
+                "source": "facts",
+                "kind": "staff",
+                "status": "owner_said",
+                "text": "staff: 9",
+                "at": "2025-01-05",
+            },
+            {
+                "source": "facts",
+                "kind": "staff",
+                "status": "owner_said",
+                "text": "staff: 12",
+                "at": "2025-09-01",
+            },
+            *noise(10),
+        ],
+        lambda b: (
+            any(r.get("replaced") for r in b["records"] if "staff: 9" in str(r["text"]))
+            and not any(r.get("replaced") for r in b["records"] if "staff: 12" in str(r["text"]))
+        ),
+        extra={"v2": True},
+    ),
+    Case(
+        "coreference",
+        "'and how much does that cost' is read with the line before it (the loom)",
+        "and how much does that cost",
+        [
+            *noise(),
+            message("the loom motor quote is still pending with the vendor", "2025-02-02"),
+        ],
+        lambda b: position(b, "loom") < 3,
+        extra={"v2": True, "previous": ["tell me about the loom motor we talked about"]},
+    ),
 ]
 
 
-def block_for(case: Case, ranked: bool) -> dict[str, Any]:
+def block_for(case: Case, ranked: bool, v2: bool = False) -> dict[str, Any]:
     context = {"memory": {"known": case.records}}
-    return shared_memory.from_context(context, cap=case.cap, query=case.query if ranked else "")
+    query = case.query
+    if v2 and case.extra.get("previous"):
+        query = memory_rank.carry_query(query, case.extra["previous"])
+    return shared_memory.from_context(
+        context, cap=case.cap, query=query if ranked else "", v2=v2 and bool(case.extra.get("v2"))
+    )
 
 
-def run() -> list[tuple[Case, bool, bool, int]]:
-    """(case, passes with ranking, passes in the old fixed order, characters used)."""
+def run(v2: bool = False) -> list[tuple[Case, bool, bool, int]]:
+    """(case, passes with ranking, passes in the old fixed order, characters used). With `v2` the
+    open-loop, supersede and coreference behaviours are on (they are off by default)."""
     rows = []
     for case in CASES:
-        ranked = block_for(case, True)
+        ranked = block_for(case, True, v2)
         plain = block_for(case, False)
         rows.append(
             (
@@ -215,7 +276,9 @@ def run() -> list[tuple[Case, bool, bool, int]]:
 
 
 if __name__ == "__main__":
-    rows = run()
+    v2 = "--v2" in sys.argv
+    rows = run(v2)
+    print("memory v2 (open loops, supersede, coreference):", "ON" if v2 else "off")
     for case, new, old, size in rows:
         print(
             f"{'PASS' if new else 'FAIL'}  old={'pass' if old else 'FAIL'}  "

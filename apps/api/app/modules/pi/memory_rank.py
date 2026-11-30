@@ -59,6 +59,18 @@ SOURCE_WEIGHT = {
     "files": 0.1,
     "messages": 0.0,
 }
+# kinds that are promises or things still to be done: an open loop is worth raising even when the
+# person's latest words share nothing with it ("good morning" does not mention the sheet)
+OPEN_KINDS = frozenset({"next_step", "commitment", "action"})
+OPEN_BOOST = 1.5
+OPEN_MAX = 3  # at most this many open loops are pushed up at once
+# words that mean "the thing we were just talking about": the line before gives them their meaning
+POINTERS = frozenset(
+    "it its that this those these they them wahi wo woh yeh ye isi uska uski uske iska iski iske "
+    "unka unki unke aur and also".split()
+)
+CARRY_MIN_WORDS = 3  # a message with this few content words cannot stand alone
+CARRY_MAX_WORDS = 5  # ...or this few when it points back ("that", "wahi")
 RELEVANCE = 4.0  # how much matching the message weighs next to status and source
 RECENT = 0.25  # the most a newer date can add
 SAME = 0.85  # share of words two records must share to be the same thing said twice
@@ -76,7 +88,7 @@ def tokens(text: str) -> list[str]:
     return [
         stem(w)
         for w in (m.lower() for m in WORD.findall(text or ""))
-        if len(w) > 1 and w not in STOP
+        if (len(w) > 1 or w.isdigit()) and w not in STOP
     ]
 
 
@@ -84,12 +96,39 @@ def _similar(a: set[str], b: set[str]) -> bool:
     return bool(a and b) and len(a & b) / min(len(a), len(b)) >= SAME
 
 
-def order(records: Sequence[dict[str, Any]], query: str = "") -> list[dict[str, Any]]:
-    """The records, most useful first for `query`. Without a query they stay in their own order."""
+def carry_query(text: str, previous: Sequence[str]) -> str:
+    """`text` with the owner's line before it added when `text` alone is too thin to search with:
+    a short follow-up ("and how much does that cost", "wahi wala?") means what they just talked
+    about. Returns `text` unchanged when it can stand alone or there is no earlier line."""
+    if not previous:
+        return text
+    own = tokens(text)
+    words = {w.lower() for w in WORD.findall(text or "")}
+    thin = len(own) <= CARRY_MIN_WORDS or (bool(words & POINTERS) and len(own) <= CARRY_MAX_WORDS)
+    return f"{previous[-1]} {text}".strip() if thin else text
+
+
+def _is_open(record: dict[str, Any]) -> bool:
+    return str(record.get("kind") or "") in OPEN_KINDS and str(record.get("status") or "") in (
+        "owner_said",
+        "confirmed",
+        "remembered",
+    )
+
+
+def order(
+    records: Sequence[dict[str, Any]], query: str = "", *, loops: bool = False
+) -> list[dict[str, Any]]:
+    """The records, most useful first for `query`. Without a query they stay in their own order.
+    With `loops`, up to OPEN_MAX stated promises and next steps are lifted so they are raised even
+    when the query shares no word with them."""
     items = list(records)
     asked = set(tokens(query))
-    if len(items) < 2 or not asked:
+    if len(items) < 2 or not (asked or loops):
         return items
+    if not asked:  # nothing to match: only the open loops move, to the front, the rest keep order
+        loops_first = [r for r in items if _is_open(r)][:OPEN_MAX]
+        return loops_first + [r for r in items if not any(r is x for x in loops_first)]
     words = [set(tokens(str(r.get("text") or ""))) for r in items]
     seen = Counter(w for ws in words for w in ws)
     total = len(items)
@@ -106,6 +145,8 @@ def order(records: Sequence[dict[str, Any]], query: str = "") -> list[dict[str, 
             + SOURCE_WEIGHT.get(str(record.get("source") or ""), 0.0)
         )
         score += RECENT * _recency(str(record.get("at") or ""), newest)
+        if loops and _is_open(record):
+            score += OPEN_BOOST
         scored.append((score, i))
     scored.sort(key=lambda pair: (-pair[0], pair[1]))
     kept: list[int] = []

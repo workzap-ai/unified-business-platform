@@ -13,6 +13,7 @@ never by a retry that might also fail while the person waits.
 
 import json
 import logging
+import os
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.modules.pi import constitution, shared_memory
+from app.modules.pi import constitution, memory_rank, shared_memory
 from app.modules.pi import language as pi_language
 from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import meeting_memory, spoken_rules
@@ -706,7 +707,13 @@ async def reply_to(
     tired = annoyed(heard) or any(annoyed(t) for t in owner_lines)
     policy = question_policy(history, calm=tired)
     ctx["reply_language"] = {"roman_ur": "ur"}.get(lang, lang) if lang != "en" else ""
-    block = meeting_memory.speakable(what_i_know or {}, heard)
+    # PI_MEMORY_V2=1: open promises are raised and a short follow-up ("and how much is that?") is
+    # searched together with the owner's line before it (bench: pi_memory_bench.py --v2)
+    v2 = os.environ.get("PI_MEMORY_V2") == "1"
+    memory_query = (
+        memory_rank.carry_query(heard, [t for t in owner_lines if t != heard][-1:]) if v2 else heard
+    )
+    block = meeting_memory.speakable(what_i_know or {}, memory_query, v2=v2)
     seen = " ".join([*(h.text for h in history), heard])
     body: dict[str, Any] = {
         "reply_in": REPLY_IN.get(lang, "English"),

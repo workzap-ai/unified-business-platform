@@ -143,13 +143,13 @@ async def load(session: AsyncSession, scope: WorkspaceScope, meeting: PiMeeting)
     return block
 
 
-def speakable(block: dict[str, Any], query: str = "") -> dict[str, Any]:
+def speakable(block: dict[str, Any], query: str = "", *, v2: bool = False) -> dict[str, Any]:
     """The part of the block pi may let shape what it SAYS: records the person said or confirmed,
     the ideas they said no to, and what the team approved from earlier calls. A pi guess, and the
     free-text summaries (which can blend guesses in), stay out. {} when nothing is left."""
     records = [r for r in block.get("records") or [] if r.get("status") in SAID]
     # the records most useful for what was just said come first, and only what fits is kept
-    records = memory_rank.order(records, query)
+    records = memory_rank.order(records, query, loops=v2)
     while records and len(str(records)) > shared_memory.CAP_CHARS:
         records.pop()
     earlier = block.get("earlier_calls") or []
