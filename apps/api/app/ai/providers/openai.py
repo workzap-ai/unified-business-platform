@@ -237,6 +237,8 @@ class OpenAICompatibleProvider(HttpAdapter):
             raise ProviderError(self.name, ErrorKind.INVALID_OUTPUT, code="empty")
         usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
         assert isinstance(usage, dict)
+        details = usage.get("prompt_tokens_details")
+        cached = optional_int(details.get("cached_tokens")) if isinstance(details, dict) else None
         return LLMResponse(
             text=text,
             provider=self.name,
@@ -244,6 +246,7 @@ class OpenAICompatibleProvider(HttpAdapter):
             usage=Usage(
                 optional_int(usage.get("prompt_tokens")),
                 optional_int(usage.get("completion_tokens")),
+                cached,
             ),
             tool_calls=calls,
             finish_reason=finish if isinstance(finish, str) else None,

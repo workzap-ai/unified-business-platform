@@ -147,6 +147,8 @@ class LLMRequest:
 class Usage:
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # input tokens the provider served from its prompt cache (None: the provider did not say)
+    cached_tokens: int | None = None
 
     @property
     def total_tokens(self) -> int:

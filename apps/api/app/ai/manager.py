@@ -536,6 +536,14 @@ class LLMManager:
                         span.set_attribute("ai.error_kind", error.kind.value)
                 latency = max(0, int((self.clock() - started) * 1000))
                 usage = usage_of(result) if result is not None else Usage()
+                if error is None and usage.cached_tokens is not None:
+                    # how much of the prompt the provider served from its cache (numbers only)
+                    logger.info(
+                        "ai.prompt_cache purpose=%s cached=%d of=%d",
+                        purpose,
+                        usage.cached_tokens,
+                        usage.input_tokens or 0,
+                    )
                 cost = prices.estimate(name, model, usage.input_tokens, usage.output_tokens)
                 attempt = Attempt(
                     provider=name,
