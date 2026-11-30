@@ -793,7 +793,21 @@ class RoomSpeech:
                         # a human sound only when the answer is slow: with a fast one the
                         # sound and the answer would be two voices in a row
                         done, _ = await asyncio.wait({thinking}, timeout=FILLER_AFTER_S)
-                        if not done:
+                        if not done and "stream" in state.settings.fast:
+                            # the sound is made while the answer is still being worked out; if the
+                            # answer comes first the sound is dropped unless it already plays
+                            sound = asyncio.ensure_future(
+                                self._say(voice.filler(lang, state.spoken), filler=True)
+                            )
+                            await asyncio.wait(
+                                {thinking, sound}, return_when=asyncio.FIRST_COMPLETED
+                            )
+                            if not sound.done():
+                                if self.speaking:
+                                    await sound  # already playing: let it finish, never cut it
+                                else:
+                                    sound.cancel()
+                        elif not done:
                             await self._say(voice.filler(lang, state.spoken), filler=True)
                     reply = await thinking
                     room_latency.mark("reply_ready")

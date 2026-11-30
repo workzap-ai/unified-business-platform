@@ -15,7 +15,8 @@ TWO = "That sounds slow to me, and I understand why. What happens at night when 
 
 
 class Manager:
-    def __init__(self, reply=TWO, delays=None, fail_on=None):
+    def __init__(self, reply=TWO, delays=None, fail_on=None, llm_delay=0.0):
+        self.llm_delay = llm_delay
         self.reply = reply
         self.delays = delays or {}
         self.fail_on = fail_on
@@ -36,6 +37,7 @@ class Manager:
         return SimpleNamespace(audio=b"\x01\x00" * 24000)  # one second
 
     async def complete_structured(self, scope, model, **kw):
+        await asyncio.sleep(self.llm_delay)
         return SimpleNamespace(value=model(reply=self.reply))
 
 
@@ -169,3 +171,39 @@ async def test_a_mute_between_sentences_stops_the_rest():
     speech.out = cutting = Cutting()
     assert await speech.on_turn(turn()) == "cut_off"
     assert len(cutting.written) == 3 and cutting.flushes == 1
+
+
+async def test_a_filler_sound_that_is_not_yet_playing_is_dropped_when_the_answer_is_ready(
+    monkeypatch,
+):
+    from app.modules.pi_meetings import room_speech
+
+    monkeypatch.setattr(room_speech, "FILLER_AFTER_S", 0.05)
+    filler = voice.filler("en", 1)
+    manager = Manager(
+        delays={filler: 0.5}, llm_delay=0.15
+    )  # the sound takes longer than the answer
+    speech, out, session = build(manager)
+    session.disclosed = True
+    session.spoken = 1
+    session.history.append(voice.Said(True, voice.opening()))
+    out.written.clear()
+    assert await speech.on_turn(turn()) == "spoke"
+    # the answer was spoken, and the slow-to-make filler never was
+    assert filler in manager.tts and manager.done_at.get(filler) is None
+    first_sentence = split_sentences(TWO)[0]
+    assert first_sentence in manager.done_at and len(out.written) >= 10
+
+
+async def test_with_the_upgrade_off_the_filler_is_still_waited_for(monkeypatch):
+    from app.modules.pi_meetings import room_speech
+
+    monkeypatch.setattr(room_speech, "FILLER_AFTER_S", 0.05)
+    filler = voice.filler("en", 1)
+    manager = Manager(delays={filler: 0.3}, llm_delay=0.15)
+    speech, out, session = build(manager, fast=frozenset())
+    session.disclosed = True
+    session.spoken = 1
+    session.history.append(voice.Said(True, voice.opening()))
+    assert await speech.on_turn(turn()) == "spoke"
+    assert manager.done_at.get(filler) is not None  # as before: the sound was made and said
