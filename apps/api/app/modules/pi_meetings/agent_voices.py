@@ -21,6 +21,29 @@ def voice_for(agent_key: str | None) -> str:
     return VOICES.get(agent_key or "", DEFAULT_VOICE)
 
 
+# the name each built-in agent introduces itself with (found live: a Presentation Coach room
+# said "main pi hoon"); pi and custom agents say "pi"
+TITLES: dict[str, str] = {
+    "sales_coach": "Sales Coach",
+    "negotiation_coach": "Negotiation Coach",
+    "presentation_coach": "Presentation Coach",
+    "training_coach": "Training Coach",
+    "hustle_coach": "Hustle Coach",
+    "customer_success": "Customer Care",
+    "interviewer": "Interview Notes",
+}
+# the agents the room shows as a woman: in Urdu they speak in the feminine ("sun rahi hoon")
+FEMALE = frozenset({"negotiation_coach", "presentation_coach", "hustle_coach"})
+
+
+def title_for(agent_key: str | None) -> str:
+    return TITLES.get(agent_key or "", "pi")
+
+
+def is_female(agent_key: str | None) -> bool:
+    return (agent_key or "") in FEMALE
+
+
 # How each agent sounds as a person: age, warmth and pace, added to the shared "real person on a
 # call" style. Only the manner of speaking: the words and the rules never come from here.
 CHARACTER: dict[str, str] = {
@@ -55,6 +78,14 @@ CHARACTER: dict[str, str] = {
 }
 
 
+FEMININE_URDU = (
+    " In Urdu and Roman Urdu you speak as a woman: 'main sun rahi hoon', 'main samajh gayi', "
+    "'main bata sakti hoon', never the masculine forms."
+)
+
+
 def character_for(agent_key: str | None) -> str:
-    """The manner of speaking of this agent ('' for pi and for custom agents)."""
-    return CHARACTER.get(agent_key or "", "")
+    """The manner of speaking of this agent ('' for pi and for custom agents). An agent shown as
+    a woman also speaks in the feminine in Urdu (owner, 2026-11-30)."""
+    found = CHARACTER.get(agent_key or "", "")
+    return found + FEMININE_URDU if found and is_female(agent_key) else found

@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from app.modules.pi import constitution, memory_rank, price_policy, shared_memory
 from app.modules.pi import language as pi_language
 from app.modules.pi.memory_ledger import redacted
-from app.modules.pi_meetings import meeting_memory, room_ledger, spoken_rules
+from app.modules.pi_meetings import agent_voices, meeting_memory, room_ledger, spoken_rules
 from app.modules.pi_meetings.insight_rules import PRICE
 from app.modules.pi_meetings.pilot import FORBIDDEN_ASK
 from app.shared.scope import WorkspaceScope
@@ -216,14 +216,53 @@ NO |= frozenset({"employee", "staff", "partner", "bhai", "behan", "beti", "beta"
 WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
-def opening(name: str = "", language: str = "") -> str:
-    """pi's first words: the AI disclosure, then one question. With a first name the person gave pi
+_URDU = ("ur", "roman_ur", "ar")
+# a leading "Muhammad" is rarely the name a person is called by ("Muhammad Hassan" is Hassan)
+_HONORIFIC = frozenset({"muhammad", "mohammad", "mohammed", "muhammed", "m", "md", "syed", "mr"})
+_GIVEN = re.compile(r"^[^\W\d_]{2,20}$")
+
+
+def first_name(display: str) -> str:
+    """The name to greet a person by, from the name they typed when they joined, or '' when it
+    does not look like a name (an email, a number, one letter)."""
+    parts = [p.strip(".,") for p in (display or "").split()]
+    while len(parts) > 1 and parts[0].lower() in _HONORIFIC:
+        parts = parts[1:]
+    given = parts[0] if parts else ""
+    return given.capitalize() if _GIVEN.match(given) else ""
+
+
+def _greeting(agent_key: str, language: str, person: str, late: bool) -> str:
+    """The AI disclosure in the agent's own name and voice (feminine Urdu for the agents shown as a
+    woman), a short apology when they waited, then one question: how they are, by name when
+    known (owner, 2026-11-30)."""
+    title = agent_voices.title_for(agent_key)
+    female = agent_voices.is_female(agent_key)
+    if language in _URDU:
+        salaam = "السلام علیکم" + (f" {person}" if person else "")
+        ka = "کی" if female else "کا"
+        sorry = " انتظار کے لیے معذرت۔" if late else ""
+        return f"{salaam}، میں {title} ہوں، Workzap {ka} AI اسسٹنٹ۔{sorry} آپ کیسے ہیں؟"
+    hello = "Hi" + (f" {person}" if person else "")
+    sorry = " Sorry for the wait." if late else ""
+    return f"{hello}, I'm {title}, an AI assistant from Workzap.{sorry} How are you?"
+
+
+def opening(name: str = "", language: str = "", agent_key: str = "pi", person: str = "") -> str:
+    """The first words: the AI disclosure, then one question. With a first name the person gave pi
     before, the question is who it is talking to: the memory is used only after a clear yes.
     `language` is the meeting's language code ("ur", "ar", ...); the fixed disclosure is spoken in
-    it when pi has one, else in English."""
+    it when pi has one, else in English. A built-in agent, or a person whose name is known from
+    the join page, is greeted by name in the agent's own name and asked how they are."""
     if name:
-        line = f"Hi, I'm pi, an AI assistant from Workzap. {IDENTITY_MARK} {name}?"
+        line = f"Hi, I'm {agent_voices.title_for(agent_key)}, an AI assistant from Workzap. "
+        line += f"{IDENTITY_MARK} {name}?"
         if allowed(line, context([], "")) == line:
+            return line
+    if person or agent_key not in ("", "pi"):
+        # the person's own join name is known, not invented: it is passed as already seen
+        line = _greeting(agent_key, language, person, late=False)
+        if not spoken_rules.broken(line, f"{person} {agent_voices.title_for(agent_key)}"):
             return line
     ctx = context([], "")
     if language:
@@ -231,16 +270,14 @@ def opening(name: str = "", language: str = "") -> str:
     return constitution.safe_fallback(ctx)
 
 
-LATE_OPENING = {
-    "en": "Hi, I'm pi, an AI from Workzap. Sorry for the wait, I'm listening.",
-    "ur": "السلام علیکم، میں pi ہوں، Workzap کا AI اسسٹنٹ۔ انتظار کے لیے معذرت، میں سن رہا ہوں۔",
-}
-
-
-def late_opening(language: str = "") -> str:
+def late_opening(language: str = "", agent_key: str = "pi", person: str = "") -> str:
     """The introduction when the customer has already been talking for a while: the AI disclosure
-    and a short apology, with NO question (they have told pi about their business already)."""
-    return LATE_OPENING["ur" if language in ("ur", "roman_ur", "ar") else "en"]
+    in the agent's own name, a short apology, and how they are (found live: it stopped at "I'm
+    listening" and the person waited in silence)."""
+    line = _greeting(agent_key, language, person, late=True)
+    if spoken_rules.broken(line, f"{person} {agent_voices.title_for(agent_key)}"):
+        return _greeting(agent_key, language, "", late=True)
+    return line
 
 
 def classify(reply: str, name: str = "") -> str:

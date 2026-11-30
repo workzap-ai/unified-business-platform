@@ -331,6 +331,9 @@ class RoomSpeech:
         self.look_now: Callable[[], None] | None = None
         # what pi learned about the public site or product on the shared screen (set by the agent)
         self.screen_about: Callable[[], str] = lambda: ""
+        # the name a participant typed on the join page, by user id ('' unknown); an empty id
+        # means the one customer in the room. Set by the room agent.
+        self.name_of: Callable[[str], str] | None = None
         self._cut = asyncio.Event()
         self.speaking = False
         self._pre: dict[str, tuple[bytes, asyncio.Task[str]]] = {}  # early readings by speaker
@@ -437,7 +440,9 @@ class RoomSpeech:
             if state.disclosed or self.someone_speaking():
                 return False
             language = voice.opening_language("", state.settings.language)
-            said = await self._say(voice.late_opening(language))
+            said = await self._say(
+                voice.late_opening(language, self.session.agent_key, self._only_person())
+            )
             if said in ("none", "cut"):
                 return False
             state.disclosed = True
@@ -512,6 +517,13 @@ class RoomSpeech:
                 _SPEECH_CACHE.pop(next(iter(_SPEECH_CACHE)))
             _SPEECH_CACHE[key] = audio
         return audio
+
+    def _only_person(self, speaker_id: str = "") -> str:
+        """The first name a lone customer typed when they joined, to greet them by, or ''. Only
+        with exactly one customer in the room: with several, a name could greet the wrong one."""
+        if self.customers() != 1 or self.name_of is None:
+            return ""
+        return voice.first_name(self.name_of(speaker_id))
 
     async def _fresh_screen(self) -> tuple[bool, str]:
         """What the shared screen shows, after asking the sight for a look now when nothing is
@@ -755,10 +767,15 @@ class RoomSpeech:
                 name = meeting_memory.first_name(block) if block and self.customers() == 1 else ""
                 opening_language = voice.opening_language(heard, state.settings.language)
                 already_talking = any(not h.pi for h in state.history) or bool(state.carry)
+                agent = self.session.agent_key
+                # the name they typed on the join page, only when they are alone with the agent
+                person = "" if name else self._only_person(turn.speaker_id)
                 if already_talking and not name:
-                    line = voice.late_opening(opening_language)  # no question: they have spoken
+                    line = voice.late_opening(opening_language, agent, person)
                 else:
-                    line = voice.opening(name=name, language=opening_language)
+                    line = voice.opening(
+                        name=name, language=opening_language, agent_key=agent, person=person
+                    )
             else:
                 before = voice.confirm_state(state.history)
                 answered = voice.confirm_state([*state.history, voice.Said(False, heard)])

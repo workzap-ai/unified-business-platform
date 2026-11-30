@@ -110,6 +110,27 @@ def join_options(see_screen: bool) -> dict[str, Any]:
     return {"subscription_config": SubscriptionConfig(default=rule)}
 
 
+def _shown_name(event: Any) -> str:
+    """The name a participant joined with (the join page asks for it), or ''."""
+    for holder in (event, getattr(event, "participant", None)):
+        value = getattr(holder, "name", None)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:60]
+    return ""
+
+
+def name_lookup(names: dict[str, str]) -> Any:
+    """`RoomSpeech.name_of`: the name for a user id, or, for '' , the one guest's name when there
+    is exactly one."""
+
+    def name_of(uid: str) -> str:
+        if uid:
+            return names.get(uid, "")
+        return next(iter(names.values())) if len(names) == 1 else ""
+
+    return name_of
+
+
 def _uid(event: Any) -> str:
     """The user id of a participant or of a join/leave event (the event wraps the participant)."""
     for holder in (event, getattr(event, "participant", None)):
@@ -309,6 +330,8 @@ async def run_room(
     speech.screen = lambda: (sight.sharing, sight.current())
     speech.look_now = sight.ask
     speech.screen_about = lambda: research.about(sight.current_site())
+    names: dict[str, str] = {}  # guest user id -> the name they joined with (this call only)
+    speech.name_of = name_lookup(names)
     run = RoomRun(speech, clock=time.monotonic)
     run.apply(orders)
     stop = asyncio.Event()
@@ -433,15 +456,26 @@ async def run_room(
         call = client.video.call(CALL_TYPE, orders.call_id)
         async with await rtc.join(call, AGENT_USER, **join_options(see_screen)) as connection:
             connection.on("audio", on_audio)
-            connection.on("participant_joined", lambda p: run.joined(_uid(p)))
-            connection.on("participant_left", lambda p: run.left(_uid(p)))
+
+            def joined(p: Any) -> None:
+                uid = _uid(p)
+                if uid.startswith("g_") and (shown := _shown_name(p)):
+                    names[uid] = shown  # kept in this process only, to greet them
+                run.joined(uid)
+
+            def left(p: Any) -> None:
+                names.pop(_uid(p), None)
+                run.left(_uid(p))
+
+            connection.on("participant_joined", joined)
+            connection.on("participant_left", left)
             connection.on("call_ended", lambda *_: stop.set())
             connection.on("track_added", on_track)
             await connection.add_tracks(audio=track)
             presenter_box["presenter"] = room_present_agent.Presenter(connection)
             await presenter_box["presenter"].apply(orders.present)  # a restart mid-presentation
             for person in connection.participants_state.get_participants():
-                run.joined(_uid(person))
+                joined(person)
             beat_task = asyncio.create_task(beat_loop())
             tick_task = asyncio.create_task(tick_loop())
             await stop.wait()

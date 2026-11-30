@@ -12,10 +12,13 @@ from test_pi_room_speech import Manager, build, turn
 from app.modules.pi_meetings import room_speech, voice
 
 
-def test_a_late_introduction_asks_nothing_and_passes_the_rules() -> None:
+def test_a_late_introduction_asks_only_how_they_are_and_passes_the_rules() -> None:
+    """Owner 2026-11-30: it used to stop at "I'm listening" and the person waited in silence;
+    now it asks how they are, one question, last (never about their business again)."""
     for lang in ("", "ur"):
         line = voice.late_opening(lang)
-        assert "?" not in line and "؟" not in line
+        assert line.count("?") + line.count("؟") == 1 and line[-1] in "?؟"
+        assert "business" not in line
         assert voice.spoken_rules.broken(line) == ""
         assert "AI" in line  # the disclosure is still the first thing
 
@@ -26,7 +29,7 @@ async def test_an_introduction_after_the_customer_has_talked_does_not_ask_again(
     )
     session.history.append(voice.Said(False, "hello can you hear me"))  # they spoke, pi was silent
     assert await speech.on_turn(turn()) == "disclosed"
-    assert manager.tts[0][0] == voice.late_opening("") and "?" not in manager.tts[0][0]
+    assert manager.tts[0][0] == voice.late_opening("") and "business" not in manager.tts[0][0]
     # a first-ever introduction still asks its one question
     speech, manager, out, session = build(
         Manager(heard="I run a tailoring shop in Lahore"), intake=True
