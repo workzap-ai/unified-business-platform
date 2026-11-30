@@ -1,6 +1,7 @@
 "use client";
 
 import "@stream-io/video-react-sdk/dist/css/styles.css";
+import "./room.css";
 import {
   useCallback,
   useEffect,
@@ -12,6 +13,7 @@ import {
   CallingState,
   CancelCallButton,
   OwnCapability,
+  PaginatedGridLayout,
   ReactionsButton,
   SpeakerLayout,
   StreamCall,
@@ -21,10 +23,21 @@ import {
   ToggleAudioPublishingButton,
   ToggleVideoPublishingButton,
   useCallStateHooks,
+  useParticipantViewContext,
   type Call,
   type StreamVideoParticipant,
 } from "@stream-io/video-react-sdk";
-import { Hand, Mic, MonitorOff, MonitorUp, Users, Video } from "lucide-react";
+import {
+  Captions as CaptionsIcon,
+  Hand,
+  Lightbulb,
+  Mic,
+  MicOff,
+  MonitorOff,
+  MonitorUp,
+  Users,
+  Video,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/app/states";
 import type { RoomCredentials } from "../meeting-room-service";
@@ -41,7 +54,6 @@ import { BlurButton, NoiseButton, QualityProviders } from "./quality-controls";
 import {
   PiEye,
   PiPhaseBadge,
-  PiScreenBanner,
   phaseText,
   usePiAgent,
   usePiPhase,
@@ -193,47 +205,60 @@ function RoomBar() {
     ? "pi writes the transcript"
     : phaseText(pi.isSpeaking ? "speaking" : phase);
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1 font-medium">
+    <div className="pi-room__chips">
+      <span className="pi-chip">
         <span
           aria-hidden
-          className="size-2 animate-pulse rounded-full bg-red-500"
+          className="size-2 rounded-full bg-red-500 motion-safe:animate-pulse"
         />
-        Live {clock}
+        {clock}
       </span>
       {recording && (
-        <span
-          role="status"
-          className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 font-semibold text-white"
-        >
-          <span aria-hidden className="size-2 rounded-full bg-white" /> REC:
-          this call is recorded
+        <span role="status" className="pi-chip pi-chip--rec">
+          <span aria-hidden className="size-2 rounded-full bg-white" /> REC
+          <span className="hidden sm:inline">: this call is recorded</span>
         </span>
       )}
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-muted px-2.5 py-1">
-        <Users className="size-3.5" aria-hidden /> {people}{" "}
-        {people === 1 ? "person" : "people"}
+      <span className="pi-chip">
+        <Users className="size-3.5" aria-hidden /> {people}
+        <span className="sr-only sm:not-sr-only">
+          {people === 1 ? "person" : "people"}
+        </span>
       </span>
       {hands.length > 0 && (
-        <span
-          role="status"
-          className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 font-medium text-amber-900"
-        >
-          <Hand className="size-3.5" aria-hidden /> {hands.join(", ")} raised a
-          hand
+        <span role="status" className="pi-chip pi-chip--hand">
+          <Hand className="size-3.5" aria-hidden /> {hands.join(", ")}
+          <span className="hidden sm:inline"> raised a hand</span>
         </span>
       )}
+      <ScreenChip />
       <span
         aria-live="polite"
-        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ${
-          pi?.isSpeaking
-            ? "bg-primary text-primary-foreground"
-            : "bg-surface-muted"
-        }`}
+        className={`pi-chip ${pi?.isSpeaking ? "pi-chip--active" : ""}`}
       >
         <PiAvatar expression="micro" size={16} decorative /> {piText} (AI)
       </span>
     </div>
+  );
+}
+
+/** One short chip while a screen is shared: what pi can see of it. */
+function ScreenChip() {
+  const { state, sharing } = usePiScreen();
+  if (!sharing) return null;
+  const text: Record<string, string> = {
+    none: "Screen shared",
+    looking: "pi is looking at the screen…",
+    seeing: "pi can see the screen",
+    missing: "pi has not got the screen yet",
+  };
+  return (
+    <span
+      role="status"
+      className={`pi-chip ${state === "missing" ? "pi-chip--hand" : ""}`}
+    >
+      <MonitorUp className="size-3.5" aria-hidden /> {text[state] ?? text.none}
+    </span>
   );
 }
 
@@ -276,11 +301,7 @@ function ShareScreen({ onError }: { onError: (message: string) => void }) {
               : "Share your screen"
       }
       aria-label={sharing ? "Stop sharing your screen" : "Share your screen"}
-      className={`flex size-11 items-center justify-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-        sharing
-          ? "bg-primary text-primary-foreground"
-          : "bg-muted text-foreground hover:bg-muted/70"
-      }`}
+      className="pi-round"
     >
       {sharing ? (
         <MonitorOff className="size-5" aria-hidden />
@@ -296,10 +317,7 @@ function SharingBanner() {
   const { isMute } = useScreenShareState();
   if (isMute) return null;
   return (
-    <p
-      role="status"
-      className="rounded-lg bg-primary/10 px-3 py-2 text-xs font-medium text-primary"
-    >
+    <p role="status" className="sr-only">
       You are sharing your screen. Everyone in the room, and pi, can see it. pi
       does not read it; only what is said is written down.
     </p>
@@ -315,18 +333,15 @@ function Captions() {
   }>;
   const lines = captions.slice(-2).filter((c) => c.text);
   return (
-    <div
-      aria-live="polite"
-      className="min-h-12 rounded-xl border border-border bg-surface-muted px-3 py-2.5 text-sm"
-    >
+    <div aria-live="polite" className="min-h-12 px-3 py-2.5">
       {lines.length === 0 ? (
-        <span className="text-muted-foreground">
+        <span className="text-[var(--room-muted)]">
           Captions appear here while people speak.
         </span>
       ) : (
         lines.map((c, i) => (
           <p key={i} className="leading-snug">
-            <span className="mr-1.5 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
+            <span className="mr-1.5 inline-block rounded-full bg-white/15 px-2 py-0.5 text-xs font-medium text-white">
               {c.user?.name || c.user?.id || c.speaker_id || "Speaker"}
             </span>
             {toRomanUrdu(c.text ?? "")}
@@ -413,7 +428,69 @@ function micMessage(state: MicState, heard: boolean): string {
   }
 }
 
-/** The step before the call: a microphone check, then one clear Join button. */
+/** A camera check before joining: a mirrored preview, started only by a button press and stopped
+ *  before the call (the call turns the camera on only if the person does). Nothing is sent. */
+function CameraPreview({ disabled }: { disabled: boolean }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const [state, setState] = useState<"off" | "asking" | "on" | "blocked">(
+    "off",
+  );
+  const stop = useCallback(() => {
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    setState("off");
+  }, []);
+  useEffect(
+    () => () => stream.current?.getTracks().forEach((t) => t.stop()),
+    [],
+  );
+  async function start() {
+    setState("asking");
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({ video: true });
+      stream.current = media;
+      setState("on");
+      requestAnimationFrame(() => {
+        if (video.current) video.current.srcObject = media;
+      });
+    } catch {
+      setState("blocked");
+    }
+  }
+  return (
+    <div className="pi-room space-y-2">
+      <div className="pi-lobby__preview">
+        {state === "on" ? (
+          <video
+            ref={video}
+            autoPlay
+            muted
+            playsInline
+            aria-label="Your camera preview"
+          />
+        ) : (
+          <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-sm text-[var(--room-muted)]">
+            <Video className="size-8" aria-hidden />
+            {state === "blocked"
+              ? "The camera is blocked or missing. You can still join with your voice."
+              : "Your camera is off. Test it if you want people to see you."}
+          </div>
+        )}
+      </div>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={disabled || state === "asking"}
+        onClick={() => (state === "on" ? stop() : void start())}
+      >
+        <Video /> {state === "on" ? "Turn the preview off" : "Test my camera"}
+      </Button>
+    </div>
+  );
+}
+
+/** The step before the call: a camera and microphone check, then one clear Join button. */
 function Lobby({
   joining,
   error,
@@ -435,6 +512,7 @@ function Lobby({
           </p>
         </div>
       </div>
+      <CameraPreview disabled={joining} />
       <div className="space-y-2.5 rounded-xl border border-border bg-surface-muted p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2 text-sm font-medium">
@@ -497,50 +575,112 @@ function Lobby({
   );
 }
 
-/** A control with its name under it, so nobody has to guess what a round button does. */
+/** A control with its name under it (the name is hidden on a phone, where the button keeps its
+ *  accessible name instead). */
 function Control({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="str-video__call-controls flex min-w-12 flex-col items-center gap-1">
+    <div className="str-video__call-controls pi-control">
       {children}
-      <span className="text-[11px] leading-none text-muted-foreground">
-        {label}
-      </span>
+      <span className="pi-control__label">{label}</span>
     </div>
+  );
+}
+
+function ToggleRound({
+  label,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="pi-round"
+      aria-pressed={pressed}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
 function Dock({
   onLeave,
   onError,
+  captionsOn,
+  onCaptions,
+  copilot,
+  copilotOn,
+  onCopilot,
 }: {
   onLeave: () => void;
   onError: (message: string) => void;
+  captionsOn: boolean;
+  onCaptions: () => void;
+  copilot: boolean;
+  copilotOn: boolean;
+  onCopilot: () => void;
 }) {
   const { useScreenShareState } = useCallStateHooks();
   const { isMute } = useScreenShareState();
   return (
-    <div className="mx-auto flex w-fit max-w-full items-start justify-center gap-3 rounded-3xl border border-border bg-surface-muted/80 px-4 py-3 shadow-sm sm:gap-6">
-      <Control label="Mic">
-        <ToggleAudioPublishingButton />
-      </Control>
-      <Control label="Camera">
-        <ToggleVideoPublishingButton />
-      </Control>
-      <Control label="React">
-        <ReactionsButton />
-      </Control>
-      <Control label="Look">
-        <BlurButton />
-      </Control>
-      <Control label="Sound">
-        <NoiseButton />
-      </Control>
-      <Control label={isMute ? "Share" : "Stop"}>
-        <ShareScreen onError={onError} />
-      </Control>
-      <Control label="Leave">
-        <CancelCallButton onLeave={onLeave} />
-      </Control>
+    <div className="pi-room__dock">
+      <div
+        className="pi-room__dock-inner"
+        role="toolbar"
+        aria-label="Call controls"
+      >
+        <Control label="Mic">
+          <ToggleAudioPublishingButton />
+        </Control>
+        <Control label="Camera">
+          <ToggleVideoPublishingButton />
+        </Control>
+        <Control label="React">
+          <ReactionsButton />
+        </Control>
+        <Control label={isMute ? "Share" : "Stop"}>
+          <ShareScreen onError={onError} />
+        </Control>
+        <Control label="Captions">
+          <ToggleRound
+            label={captionsOn ? "Hide captions" : "Show captions"}
+            pressed={captionsOn}
+            onClick={onCaptions}
+          >
+            <CaptionsIcon className="size-5" aria-hidden />
+          </ToggleRound>
+        </Control>
+        {copilot && (
+          <Control label="Copilot">
+            <ToggleRound
+              label={copilotOn ? "Hide pi copilot" : "Show pi copilot"}
+              pressed={copilotOn}
+              onClick={onCopilot}
+            >
+              <Lightbulb className="size-5" aria-hidden />
+            </ToggleRound>
+          </Control>
+        )}
+        <Control label="Look">
+          <BlurButton />
+        </Control>
+        <Control label="Sound">
+          <NoiseButton />
+        </Control>
+        <Control label="Leave">
+          <span className="[&_.str-video__call-controls__button]:!bg-[#d92d20] [&_.str-video__call-controls__button]:!text-white">
+            <CancelCallButton onLeave={onLeave} />
+          </span>
+        </Control>
+      </div>
     </div>
   );
 }
@@ -590,18 +730,65 @@ function PiFloatBody({ state }: { state: LiveState }) {
   );
 }
 
-/** Captions with translation (or the video service's own while the feature is off), and pi's
- *  private tips and notes for staff. One poll feeds both. */
-function LiveView() {
-  const state = useRoomLive();
+/** Tile label (bottom-left, one pill), raised hand (top-right) and mic state. It replaces the SDK's
+ *  own label, which sat over the footer of pi's slides and collided with its "..." menu. */
+function TileUI() {
+  const { participant } = useParticipantViewContext();
+  const isPi = participant.userId === PI_USER;
+  const muted = !participant.publishedTracks.includes(1); // 1 = audio
+  const name = isPi
+    ? "pi"
+    : participant.name || participant.userId || "Participant";
   return (
     <>
-      <PiFloat>
-        <PiFloatBody state={state} />
-      </PiFloat>
-      <LiveCaptions state={state} fallback={<Captions />} />
-      <CopilotPanel state={state} />
+      {isRaisedHand(participant.reaction) && (
+        <span
+          className="pi-tile__hand"
+          role="img"
+          aria-label={`${name} raised a hand`}
+        >
+          <Hand className="size-4" aria-hidden />
+        </span>
+      )}
+      {/* while pi shows slides its tile is the slide: a label would sit on the slide's own footer
+          (the "pi (AI)" chip over the stage names it instead) */}
+      {!(isPi && participant.videoStream) && (
+        <div className="pi-tile__label">
+          {muted && !isPi && (
+            <MicOff className="size-3.5 shrink-0" aria-label="Muted" />
+          )}
+          <span className="pi-tile__name">{name}</span>
+          {isPi && <span className="pi-tile__ai">AI</span>}
+        </div>
+      )}
     </>
+  );
+}
+
+/** Speaker layout while someone shares a screen or pi shows slides, a grid otherwise. */
+function StageLayout() {
+  const { useParticipants, useHasOngoingScreenShare } = useCallStateHooks();
+  const sharing = useHasOngoingScreenShare();
+  const pi = useParticipants().find((p) => p.userId === PI_USER);
+  const slides = Boolean(pi?.videoStream);
+  const wide =
+    typeof window !== "undefined" &&
+    window.matchMedia("(min-width: 1024px)").matches;
+  if (sharing || slides)
+    return (
+      <SpeakerLayout
+        participantsBarPosition={wide ? "right" : "bottom"}
+        VideoPlaceholder={Face}
+        ParticipantViewUISpotlight={TileUI}
+        ParticipantViewUIBar={TileUI}
+      />
+    );
+  return (
+    <PaginatedGridLayout
+      groupSize={9}
+      VideoPlaceholder={Face}
+      ParticipantViewUI={TileUI}
+    />
   );
 }
 
@@ -688,29 +875,73 @@ export function MeetingRoomCall({
       <StreamCall call={live.call}>
         <StreamTheme>
           <QualityProviders>
-            <div className="space-y-3 [&_.str-video__participant-details]:text-white [&_.str-video__participant-details__name]:text-white">
-              <RoomBar />
-              {error && <Notice tone="danger">{error}</Notice>}
-              <SharingBanner />
-              <PiScreenBanner />
-              <div className="relative h-[56dvh] min-h-72 overflow-hidden rounded-2xl border border-border sm:h-[62dvh]">
-                <SpeakerLayout
-                  participantsBarPosition="bottom"
-                  VideoPlaceholder={Face}
-                />
-                <Companion />
-              </div>
-              <LiveView />
-              <Dock onLeave={() => leave()} onError={setError} />
-              <p className="text-center text-xs text-muted-foreground">
-                pi (AI) is writing a transcript of this call. Your camera and
-                screen stay off until you turn them on. <CallFootnote />
-              </p>
-              <EndWatch onClosed={() => leave("ended")} />
-            </div>
+            <InCall
+              error={error}
+              onError={setError}
+              onLeave={() => leave()}
+              onEnded={() => leave("ended")}
+            />
           </QualityProviders>
         </StreamTheme>
       </StreamCall>
     </StreamVideo>
+  );
+}
+
+/** The room itself: the stage (people, slides or a shared screen, with the status chips over its
+ *  top edge and the captions over its foot), the control bar, and a drawer for pi's tips. */
+function InCall({
+  error,
+  onError,
+  onLeave,
+  onEnded,
+}: {
+  error: string;
+  onError: (message: string) => void;
+  onLeave: () => void;
+  onEnded: () => void;
+}) {
+  const state = useRoomLive();
+  const [captionsOn, setCaptionsOn] = useState(true);
+  const [copilotOn, setCopilotOn] = useState(false);
+  return (
+    <div className="pi-room space-y-3">
+      <SharingBanner />
+      {error && <Notice tone="danger">{error}</Notice>}
+      <div className="pi-room__stage">
+        <div className="pi-room__layout">
+          <StageLayout />
+        </div>
+        <RoomBar />
+        <Companion />
+        {captionsOn && (
+          <div className="pi-room__captions">
+            <LiveCaptions state={state} fallback={<Captions />} stage />
+          </div>
+        )}
+        {copilotOn && state.copilot && (
+          <aside className="pi-room__drawer">
+            <CopilotPanel state={state} stage />
+          </aside>
+        )}
+      </div>
+      <PiFloat>
+        <PiFloatBody state={state} />
+      </PiFloat>
+      <Dock
+        onLeave={onLeave}
+        onError={onError}
+        captionsOn={captionsOn}
+        onCaptions={() => setCaptionsOn((v) => !v)}
+        copilot={state.copilot}
+        copilotOn={copilotOn}
+        onCopilot={() => setCopilotOn((v) => !v)}
+      />
+      <p className="text-center text-xs text-muted-foreground">
+        pi (AI) is writing a transcript of this call. Your camera and screen
+        stay off until you turn them on. <CallFootnote />
+      </p>
+      <EndWatch onClosed={onEnded} />
+    </div>
   );
 }

@@ -90,6 +90,7 @@ export function MeetingJoinPage({ token }: { token: string }) {
   const [agreed, setAgreed] = useState(false);
   // a recorded call: the person has read that it is recorded and agreed to join on those terms
   const [recordingOk, setRecordingOk] = useState(false);
+  const [inRoom, setInRoom] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [sent, setSent] = useState(0);
   const [missed, setMissed] = useState(0);
@@ -306,7 +307,7 @@ export function MeetingJoinPage({ token }: { token: string }) {
   // a video room: the page joins the room instead of recording the microphone
   if (look.data.room)
     return (
-      <Shell>
+      <Shell wide={inRoom}>
         <Card>
           <CardBody className="space-y-4">
             <div>
@@ -316,7 +317,11 @@ export function MeetingJoinPage({ token }: { token: string }) {
             {look.data.recording && !recordingOk ? (
               <RecordingNotice onAgree={() => setRecordingOk(true)} />
             ) : (
-              <MeetingRoomGuest token={token} audio={look.data.audio} />
+              <MeetingRoomGuest
+                token={token}
+                audio={look.data.audio}
+                onInCall={setInRoom}
+              />
             )}
           </CardBody>
         </Card>
@@ -484,9 +489,19 @@ function RecordingNotice({ onAgree }: { onAgree: () => void }) {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({
+  children,
+  wide = false,
+}: {
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center gap-4 px-4 py-8">
+    <main
+      className={`mx-auto flex min-h-dvh w-full flex-col justify-center gap-4 px-4 py-4 sm:py-8 ${
+        wide ? "max-w-6xl" : "max-w-lg"
+      }`}
+    >
       {children}
     </main>
   );

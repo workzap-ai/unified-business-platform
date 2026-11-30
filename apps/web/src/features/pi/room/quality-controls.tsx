@@ -9,7 +9,6 @@ import {
 } from "@stream-io/video-react-sdk";
 import { NoiseCancellation } from "@stream-io/audio-filters-web";
 import { AudioLines, Blend } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
 /**
  * Cleaner picture and sound for the person's own camera and microphone: a blurred background, and
@@ -35,20 +34,21 @@ export function BlurButton() {
   const [on, setOn] = useState(false);
   if (!filters.isSupported) return null;
   return (
-    <Button
-      variant="secondary"
-      size="sm"
+    <button
+      type="button"
+      className="pi-round"
       aria-pressed={on}
       disabled={filters.isLoading}
       aria-label={on ? "Show my background" : "Blur my background"}
+      title={on ? "Show my background" : "Blur my background"}
       onClick={() => {
         if (on) filters.disableBackgroundFilter();
         else filters.applyBackgroundBlurFilter("medium");
         setOn(!on);
       }}
     >
-      <Blend /> {on ? "Blurred" : "Blur"}
-    </Button>
+      <Blend className="size-5" aria-hidden />
+    </button>
   );
 }
 
@@ -56,9 +56,9 @@ export function NoiseButton() {
   const noise = useNoiseCancellation();
   if (!noise.isSupported) return null;
   return (
-    <Button
-      variant="secondary"
-      size="sm"
+    <button
+      type="button"
+      className="pi-round"
       aria-pressed={noise.isEnabled}
       disabled={!noise.isReady && noise.isEnabled}
       aria-label={
@@ -66,9 +66,14 @@ export function NoiseButton() {
           ? "Turn noise cancellation off"
           : "Cancel background noise"
       }
+      title={
+        noise.isEnabled
+          ? "Turn noise cancellation off"
+          : "Cancel background noise"
+      }
       onClick={() => noise.setEnabled((enabled) => !enabled)}
     >
-      <AudioLines /> {noise.isEnabled ? "Quiet on" : "Quiet"}
-    </Button>
+      <AudioLines className="size-5" aria-hidden />
+    </button>
   );
 }

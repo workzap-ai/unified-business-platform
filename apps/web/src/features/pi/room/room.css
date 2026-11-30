@@ -1,0 +1,364 @@
+/*
+ * The video room's look. The stage and the control bar are always dark (like Meet and Zoom: a lit
+ * picture on a dark surface reads the same in a bright office and at night); the page around them
+ * follows the app's light or dark theme. Everything is scoped under `.pi-room` so nothing leaks into
+ * the rest of the app. Class names starting with `str-video__` belong to the video SDK.
+ */
+
+.pi-room {
+  --room-bg: #0c1112;
+  --room-tile: #182022;
+  --room-tile-edge: rgb(255 255 255 / 0.08);
+  --room-text: #f4f7f6;
+  --room-muted: #a9b6b3;
+  --room-chip: rgb(12 17 18 / 0.72);
+  --room-ring: var(--primary);
+  --str-video__primary-color: var(--primary);
+}
+
+/* ── the stage: fills the width, and the height of the window minus the page chrome ── */
+.pi-room__stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--room-bg);
+  color: var(--room-text);
+  height: clamp(20rem, calc(100dvh - 15rem), 56rem);
+}
+@media (max-width: 639px) {
+  .pi-room__stage {
+    height: clamp(18rem, calc(100dvh - 17rem), 40rem);
+    border-radius: 0.875rem;
+  }
+}
+
+.pi-room .str-video,
+.pi-room .str-video__call-layout {
+  height: 100%;
+}
+.pi-room__layout {
+  position: absolute;
+  inset: 0;
+  padding: 0.5rem;
+  /* the status chips sit over the top edge: leave them room so they never cover a tile */
+  padding-top: 2.75rem;
+}
+@media (max-width: 639px) {
+  .pi-room__layout {
+    padding: 0.375rem;
+    padding-top: 2.5rem;
+  }
+}
+
+/* ── tiles ── */
+.pi-room .str-video__participant-view {
+  border-radius: 0.875rem;
+  overflow: hidden;
+  background: var(--room-tile);
+  box-shadow: inset 0 0 0 1px var(--room-tile-edge);
+  min-width: 0;
+}
+.pi-room .str-video__participant-view--speaking {
+  box-shadow: inset 0 0 0 3px var(--room-ring);
+}
+/* a shared screen and pi's slides are shown whole, never cropped */
+.pi-room .str-video__video--screen-share,
+.pi-room .str-video__participant-view:has(.pi-tile__ai) .str-video__video {
+  object-fit: contain;
+  background: #000;
+}
+.pi-room .str-video__video-placeholder {
+  background: var(--room-tile);
+}
+
+.pi-room .str-video__speaker-layout__wrapper {
+  gap: 0.5rem;
+  height: 100%;
+}
+.pi-room .str-video__speaker-layout__spotlight {
+  min-height: 0;
+  min-width: 0;
+}
+.pi-room .str-video__speaker-layout__participants-bar {
+  gap: 0.5rem;
+}
+.pi-room .str-video__speaker-layout__participant-tile {
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+/* the "You are presenting your screen" cover: smaller, and out of the way of the tiles */
+.pi-room .str-video__screen-share-overlay {
+  font-size: 0.8125rem;
+}
+.pi-room .str-video__screen-share-overlay__title {
+  font-size: 0.9375rem;
+}
+.pi-room .str-video__paginated-grid-layout {
+  height: 100%;
+  gap: 0.5rem;
+}
+.pi-room .str-video__paginated-grid-layout__group {
+  gap: 0.5rem;
+}
+
+/* ── labels: one place (bottom-left), a pill that never runs over the picture's own footer ── */
+.pi-tile__label {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  max-width: calc(100% - 1rem);
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+  background: var(--room-chip);
+  color: var(--room-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+.pi-tile__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pi-tile__ai {
+  flex: none;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--room-ring);
+  color: var(--primary-foreground);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.pi-tile__hand {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: #f5b400;
+  color: #1a1300;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pi-tile__hand {
+    animation: pi-hand 1.2s ease-in-out infinite;
+  }
+  @keyframes pi-hand {
+    50% {
+      transform: translateY(-2px) rotate(-8deg);
+    }
+  }
+}
+
+/* ── chips over the top of the stage ── */
+.pi-room__chips {
+  position: absolute;
+  z-index: 5;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.375rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+.pi-room__chips::-webkit-scrollbar {
+  display: none;
+}
+.pi-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: var(--room-chip);
+  color: var(--room-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.2;
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+.pi-chip--rec {
+  background: #d92d20;
+  color: #fff;
+  font-weight: 600;
+}
+.pi-chip--hand {
+  background: #f5b400;
+  color: #1a1300;
+}
+.pi-chip--active {
+  background: var(--room-ring);
+  color: var(--primary-foreground);
+}
+
+/* ── captions over the lower part of the stage (as in Meet) ── */
+.pi-room__captions {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  width: min(46rem, calc(100% - 1.5rem));
+  max-height: 38%;
+  overflow: auto;
+  border-radius: 0.75rem;
+  background: rgb(12 17 18 / 0.82);
+  color: var(--room-text);
+  backdrop-filter: blur(8px);
+  font-size: 0.9375rem;
+}
+@media (max-width: 639px) {
+  .pi-room__captions {
+    font-size: 0.875rem;
+    bottom: 0.5rem;
+  }
+}
+
+/* ── the copilot / people drawer: beside the stage on wide screens, a sheet on phones ── */
+.pi-room__drawer {
+  position: absolute;
+  z-index: 6;
+  top: 2.75rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  width: min(22rem, calc(100% - 1rem));
+  overflow: auto;
+  border-radius: 0.875rem;
+  background: rgb(12 17 18 / 0.94);
+  color: var(--room-text);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+@media (max-width: 639px) {
+  .pi-room__drawer {
+    position: fixed;
+    inset: auto 0 0 0;
+    top: auto;
+    width: 100%;
+    max-height: 70dvh;
+    border-radius: 1rem 1rem 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* ── the control bar ── */
+.pi-room__dock {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pi-room__dock-inner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 1.5rem;
+  background: var(--room-bg);
+  color: var(--room-text);
+  box-shadow:
+    0 6px 24px rgb(0 0 0 / 0.28),
+    inset 0 0 0 1px var(--room-tile-edge);
+}
+.pi-control {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 3rem;
+}
+.pi-control__label {
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: var(--room-muted);
+}
+@media (max-width: 639px) {
+  /* a phone has no room for words under every button: the buttons keep their names for screen
+     readers and for long-press, and the row stays on one or two lines */
+  .pi-control__label {
+    display: none;
+  }
+  .pi-room__dock-inner {
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+}
+/* round buttons, 44px at least, in one style whether they come from the SDK or from us */
+.pi-room__dock .str-video__call-controls__button,
+.pi-room__dock .str-video__composite-button,
+.pi-room__dock .str-video__composite-button__button-group,
+.pi-room__dock .str-video__reactions-button,
+.pi-room__dock .pi-round {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+.pi-round {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  background: #263033;
+  color: var(--room-text);
+  transition: background-color 0.15s;
+}
+.pi-round:hover:not(:disabled) {
+  background: #323d41;
+}
+.pi-round[aria-pressed="true"] {
+  background: var(--room-ring);
+  color: var(--primary-foreground);
+}
+.pi-round:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pi-round--leave {
+  background: #d92d20;
+  color: #fff;
+}
+.pi-round--leave:hover:not(:disabled) {
+  background: #b42318;
+}
+.pi-round:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ── pre-join ── */
+.pi-lobby__preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 0.875rem;
+  background: var(--room-bg);
+  color: var(--room-text);
+  box-shadow: inset 0 0 0 1px var(--room-tile-edge);
+}
+.pi-lobby__preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}

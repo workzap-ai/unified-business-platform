@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Bot, CheckCircle2, Mic, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,9 +57,12 @@ function why(e: unknown): string {
 export function MeetingRoomGuest({
   token,
   audio = false,
+  onInCall,
 }: {
   token: string;
   audio?: boolean;
+  /** Tells the page when the call is on screen, so it can use the whole width for it. */
+  onInCall?: (inCall: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -67,6 +70,11 @@ export function MeetingRoomGuest({
   const [error, setError] = useState("");
   const [credentials, setCredentials] = useState<RoomCredentials | null>(null);
   const [done, setDone] = useState<false | "left" | "ended">(false);
+  const inCall = credentials !== null;
+  useEffect(() => {
+    onInCall?.(inCall);
+    return () => onInCall?.(false);
+  }, [inCall, onInCall]);
 
   async function enter() {
     setBusy(true);
