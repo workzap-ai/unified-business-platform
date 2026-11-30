@@ -56,6 +56,7 @@ class Orders:
     live: bool = False
     copilot: bool = False
     smart: bool = False  # meeting_room_smart: the call ledger and guards (room_ledger.py)
+    lead: bool = False  # meeting_room_lead: a question budget; pi moves the call forward itself
     live_state: dict[str, Any] = field(default_factory=dict)
     # what pi shows as its video right now ({} or {"on": False} when nothing): room_present.py
     present: dict[str, Any] = field(default_factory=dict)
@@ -76,6 +77,12 @@ async def smart_on(session: Any, scope: WorkspaceScope) -> bool:
     """pi keeps a ledger of what is known and asked in this workspace's rooms (off by default)."""
     brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
     return bool(brain.get("meeting_room_smart") is True)
+
+
+async def lead_on(session: Any, scope: WorkspaceScope) -> bool:
+    """pi leads the call within a question budget in this workspace's rooms (off by default)."""
+    brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
+    return bool(brain.get("meeting_room_lead") is True)
 
 
 async def present_on(session: Any, scope: WorkspaceScope) -> bool:
@@ -153,6 +160,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
     live_on, copilot_on = await live_flags(session, scope) if allowed else (False, False)
     presenting = allowed and await present_on(session, scope)
     smart = allowed and await smart_on(session, scope)
+    lead = allowed and await lead_on(session, scope)
     return Orders(
         room_id=room.id,
         meeting_id=room.meeting_id,
@@ -174,6 +182,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
         live=live_on,
         copilot=copilot_on,
         smart=smart,
+        lead=lead,
         live_state=dict(room.live or {}),
         present=dict(room.present or {}) if presenting else {},
     )

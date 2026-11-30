@@ -34,6 +34,9 @@ SLOTS = ("business", "place", "team", "channels", "pain", "frequency", "cost", "
 # the order pi gets to know a business in (the goal is the owner's to give)
 ASK_ORDER = ("business", "place", "team", "channels", "pain", "frequency", "cost", "tried")
 CONFIRM_GAP = 4  # pi's turns between two "did I understand?" questions
+# lead mode (`meeting_room_lead`): a question is a budget, not a habit
+NEEDED = ("business", "pain", "team", "channels")  # what pi needs to pick a direction
+FREE_TURNS = 2  # pi's first turns may each ask (when a needed slot is unknown)
 ASKED_KEPT = 24
 PAINS_KEPT = 8
 IDEAS_PER_PROBLEM = 2
@@ -127,6 +130,26 @@ ASKS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
 }
+# forward moves in pi's own voice: a decision or the next step about the conversation (never a
+# promise to the owner, a price or a question), used when pi has nothing new to ask or add
+FORWARD = (
+    (
+        "I'll take that as the first problem to work on, and go from there.",
+        "Next, I'll sort what you told me by what matters most.",
+        "I have enough to work with, so I'll keep going from here.",
+        "I'll keep what you've told me in view as we go on.",
+        "Let me put the main points together from what you've told me.",
+        "I'll carry on from the problem you described first.",
+    ),
+    (
+        "میں اسے پہلا مسئلہ مان کر آگے چلتا ہوں۔",
+        "اگلے قدم میں آپ کی بتائی ہوئی باتوں کو اہمیت کے حساب سے ترتیب دیتا ہوں۔",
+        "میرے پاس کافی معلومات ہے، اس لیے میں یہیں سے آگے بڑھتا ہوں۔",
+        "آپ کی بتائی ہوئی باتوں کو میں سامنے رکھ کر آگے چلتا ہوں۔",
+        "اب تک کی اہم باتیں میں ایک جگہ جمع کر لیتا ہوں۔",
+        "میں پہلے بتائے گئے مسئلے سے آگے بڑھتا ہوں۔",
+    ),
+)
 # the one question pi asks about a slot when its own reply may not ask what it wanted
 NEXT_QUESTION = {
     "business": ("What does your business sell or make?", "آپ کا کاروبار کیا بیچتا یا بناتا ہے؟"),
@@ -232,6 +255,9 @@ class Ledger:
     asked_slots: list[str] = field(default_factory=list)
     turn: int = 0
     last_confirm: int = -(10**6)
+    question_turns: list[int] = field(default_factory=list)  # pi turns that asked
+    forward_used: list[str] = field(default_factory=list)
+    summarised: bool = False  # pi already said what it understood once the picture was complete
     ignored: int = 0  # owner lines that were not read as facts (low confidence)
 
     def observe_owner(self, text: str) -> bool:
@@ -277,9 +303,13 @@ class Ledger:
     def record_reply(self, reply: str) -> None:
         """pi said `reply`: its question is now asked."""
         self.turn += 1
+        if self.ready():
+            self.summarised = True  # this reply was made with the picture complete
         question = pi_slots.question_of(reply)
         if not question:
             return
+        self.question_turns.append(self.turn)
+        del self.question_turns[:-ASKED_KEPT]
         kind = classify(question)
         self.asked.append(question)
         del self.asked[:-ASKED_KEPT]
@@ -288,6 +318,35 @@ class Ledger:
             del self.asked_slots[:-ASKED_KEPT]
         if kind == "confirm":
             self.last_confirm = self.turn
+
+    def ready(self) -> bool:
+        """The picture is complete enough for pi to name a direction: the business, a problem,
+        and either the team or how orders arrive."""
+        return (
+            "business" in self.slots
+            and "pain" in self.slots
+            and ("team" in self.slots or "channels" in self.slots)
+        )
+
+    def unknown_needed(self) -> list[str]:
+        return [s for s in NEEDED if s not in self.slots]
+
+    def question_allowed(self) -> bool:
+        """Lead mode: pi may ask only when a needed slot is really unknown and its last turn was
+        not a question (the first two turns may each ask). Zero questions is a full message."""
+        if not self.unknown_needed():
+            return False
+        if self.turn < FREE_TURNS:
+            return True
+        return not (self.question_turns and self.question_turns[-1] == self.turn)
+
+    def forward_line(self, lang: str) -> str:
+        """A decision or next step in pi's own voice that was not said yet ('' when all were)."""
+        for line in FORWARD[0 if lang == "en" else 1]:
+            if line not in self.forward_used:
+                self.forward_used.append(line)
+                return line
+        return ""
 
     def pending(self) -> list[str]:
         """Slots still unknown, in the order pi gets to know a business."""
