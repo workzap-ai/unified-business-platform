@@ -313,3 +313,28 @@ async def test_a_phase_or_subtitle_that_cannot_be_sent_never_stops_pi():
     speech, _, out, session = build(on_phase=broken, on_say=broken)
     assert await speech.on_turn(turn()) == "disclosed"
     assert session.disclosed and out.written
+
+
+async def test_repair_asks_once_to_repeat_only_after_the_disclosure_and_only_when_switched_on(
+    monkeypatch,
+):
+    """A person spoke clearly but speech-to-text wrote nothing: pi says so once, politely."""
+    from app.modules.pi_meetings import room_speech
+
+    speech, manager, out, session = build(Manager(heard=""))
+    # off by default: silence, as before
+    assert await speech.on_turn(turn()) == "unheard"
+    assert manager.tts == []
+
+    monkeypatch.setenv("ROOM_REPAIR", "1")
+    session.disclosed = False  # the AI disclosure always comes first
+    assert await speech.on_turn(turn()) == "unheard"
+    assert manager.tts == []
+
+    session.disclosed = True
+    assert await speech.on_turn(turn()) == "repaired"
+    assert manager.tts[-1][0] == room_speech.REPAIR_LINES["en"]
+    assert room_speech.REPAIR_LINES["en"].endswith("?")  # one question, last
+    # not again at once, and never more than the cap
+    assert await speech.on_turn(turn()) == "unheard"
+    assert session.repairs == 1

@@ -87,6 +87,16 @@ NODS = {
 NUDGE_AFTER_S = 20.0  # pi asked and nobody answered for this long: one gentle 'take your time'
 NUDGE_CAP = 4  # per call
 NUDGE_LINES = {"en": "Take your time.", "ur": "آپ آرام سے بتائیں۔"}
+# a person spoke clearly but speech-to-text wrote nothing: say so once, politely,
+# instead of staying silent as if nobody had spoken (voice-agent guides: ask again, but
+# never again and again). Off unless ROOM_REPAIR=1; only after the AI disclosure.
+REPAIR_LINES = {
+    "en": "Sorry, I did not quite catch that. Could you say it once more?",
+    "ur": "معاف کیجیے گا، مجھے آواز صاف نہیں آئی۔ کیا آپ ایک بار پھر کہہ سکتے ہیں؟",
+}
+REPAIR_MIN_S = 1.0  # a shorter sound is a cough or a breath, not a sentence
+REPAIR_GAP_S = 20.0
+REPAIR_CAP = 2  # per call
 PACE_LEAD_S = 0.4  # how much audio pi keeps queued ahead of the clock
 BARGE_S = 0.35  # a person must talk this long, without a break, to stop pi
 FILLER_AFTER_S = 1.0  # a sound like 'mm-hm' only when the answer takes longer than this
@@ -149,6 +159,8 @@ class Session:
     since_summary: int = 0
     waiting: dict[str, list[str]] = field(default_factory=dict)  # heard, not yet answered
     nudges: int = 0
+    repairs: int = 0
+    last_repair_at: float | None = None
     nudged_for: float | None = None  # the pi line a nudge was already made for
     first_unheard_at: float | None = (
         None  # first short customer turn pi let pass, before its introduction
@@ -460,8 +472,34 @@ class RoomSpeech:
             if not self.speaking:
                 await self._phase("listening")
 
+    async def _repair(self, turn: Turn) -> bool:
+        """A clear turn that speech-to-text could not read: ask once to say it again."""
+        state = self.session
+        now = turn.ended_at
+        if (
+            os.environ.get("ROOM_REPAIR") != "1"
+            or state.settings.mode != "speak"
+            or state.muted
+            or state.halted
+            or not state.disclosed  # the AI disclosure always comes first
+            or state.repairs >= REPAIR_CAP
+            or turn.ended_at - turn.started_at < REPAIR_MIN_S
+            or 0 < turn.peak < STT_MIN_PEAK  # 0 means the loudness is unknown
+            or self.speaking
+            or (state.last_repair_at is not None and now - state.last_repair_at < REPAIR_GAP_S)
+        ):
+            return False
+        state.repairs += 1
+        state.last_repair_at = now
+        lang = state.language_pref or voice.reply_language(
+            state.history, "", state.settings.language
+        )
+        return await self._say(REPAIR_LINES["en" if lang == "en" else "ur"]) != "none"
+
     async def _on_turn(self, turn: Turn) -> str:
         text = await self.hear(turn)
+        if not text and await self._repair(turn):
+            return "repaired"
         if not text or room_noise.is_invented(text):  # nobody said it: not heard, not kept
             return "unheard"
         if os.environ.get("ROOM_LOG_HEARD") == "1":  # off by default: only for a test room
