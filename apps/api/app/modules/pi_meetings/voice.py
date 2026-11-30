@@ -109,6 +109,19 @@ Give ONE helpful suggestion that helps them decide better, in the language named
   lists what they turned down: never repeat, rephrase or build on those; give a clearly different
   direction. call_so_far (when present) is the older part of the call in a few lines."""
 
+LEAD_NOTE = """
+Lead mode: you carry this conversation yourself; the owner must not feel interviewed.
+- The body's question_budget says whether you may ask ("one") or not ("none"). With "none" write NO
+  question: say in a few words the one new thing you understood, then a decision or the next step
+  about the conversation in your own voice ("I'll take the late replies as the first problem", "Next
+  I'll sort what you told me by what matters most"). A message with no question is complete.
+- Never assume a fact they did not say. If you must assume, say so once ("I'm assuming X; tell me if
+  not") and never ask it again. A decision is about the conversation, never a promise to the owner
+  or to the team.
+- When picture_complete is true: say in one or two short sentences what you understood and which
+  problem you take first, then say they can ask you for ideas whenever they like. No question.
+- Short human acknowledgements only. No praise, no filler."""
+
 FACTS_KEPT = 24  # facts of this call given back to the model each turn
 FACT_CHARS = 120
 IDEA_CAP = 2  # free suggestions pi gives in one call (platform spec: 2 per problem)
@@ -681,6 +694,7 @@ async def reply_to(
     summary: str = "",
     ledger: room_ledger.Ledger | None = None,
     unclear: bool = False,
+    lead: bool = False,
 ) -> Spoken:
     """The next thing pi says after `heard`. Never raises for a model that is down: that is the
     safe line, so the conversation does not stop. The first turn is `opening()`, not this.
@@ -734,6 +748,9 @@ async def reply_to(
     owner_lines = [h.text for h in history if not h.pi][-2:]
     tired = annoyed(heard) or any(annoyed(t) for t in owner_lines)
     policy = question_policy(history, calm=tired)
+    leading = lead and ledger is not None
+    if leading and not ledger.question_allowed():  # type: ignore[union-attr]
+        policy = "none"  # the question budget: this turn moves forward without asking
     ctx["reply_language"] = {"roman_ur": "ur"}.get(lang, lang) if lang != "en" else ""
     # PI_MEMORY_V2=1: open promises are raised and a short follow-up ("and how much is that?") is
     # searched together with the owner's line before it (bench: pi_memory_bench.py --v2)
@@ -780,6 +797,10 @@ async def reply_to(
             body["known_slots"] = ledger.known_summary()  # never ask what is here
         if ledger.asked:
             body["questions_already_asked"] = [q[:120] for q in ledger.asked[-6:]]
+    if leading:
+        body["question_budget"] = "none" if policy == "none" else "one"
+        if ledger.ready() and not ledger.summarised:  # type: ignore[union-attr]
+            body["picture_complete"] = True
     if unclear:
         body["note"] = (
             "The owner's last words are probably a speech-to-text mistake (odd letters or a word "
@@ -793,6 +814,8 @@ async def reply_to(
         )
     shared_memory.attach(body, block)  # a no-op when there is no memory
     system = SYSTEM + (MEMORY_NOTE + shared_memory.system_line(block) if block else "")
+    if leading:
+        system += LEAD_NOTE
     if persona:
         system += PERSONA_GAP + persona
 
@@ -910,6 +933,8 @@ async def reply_to(
             and not recap
             and adds_nothing(value.reply, history, heard, learned)
         ):
+            if leading and (move := ledger.forward_line("en" if lang == "en" else "ur")):  # type: ignore[union-attr]
+                return Spoken(move, fallback=False)  # lead: a step forward beats a silence
             return Spoken("", fallback=False)  # still nothing new: a silence beats an echo
         if value.done:
             closing = redacted(value.reply, SPOKEN_CHARS)
@@ -924,6 +949,24 @@ async def reply_to(
             ):
                 return Spoken(closing, fallback=False, done=True, learned=_fact(value))
         said = allowed(value.reply, ctx)
+        if leading and said and policy == "none" and ("?" in said or "؟" in said):
+            # the budget says no question this turn: keep the statement, drop the question, and when
+            # what is left is too thin to be a step forward, add a decision or next step
+            said = room_ledger.strip_question(said).strip()
+            if len(said.split()) < 3:
+                move = ledger.forward_line("en" if lang == "en" else "ur")  # type: ignore[union-attr]
+                said = " ".join(part for part in (said, move) if part)
+        if (
+            leading
+            and said
+            and policy != "none"
+            and ledger.turn >= room_ledger.FREE_TURNS  # type: ignore[union-attr]
+            and ("?" in said or "؟" in said)
+            and len(room_ledger.strip_question(said).split()) < 3
+        ):
+            # a question alone is no step forward: a decision or next step first, then the question
+            move = ledger.forward_line("en" if lang == "en" else "ur")  # type: ignore[union-attr]
+            said = (allowed(f"{move} {said}", ctx) if move else "") or said
         if not said:
             why = "gate"  # the reply linter or a rule refused it
         elif _off_brief(said, lang, policy):

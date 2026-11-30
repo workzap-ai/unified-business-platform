@@ -230,3 +230,79 @@ and English words only.
 4. Ideas per problem: the room counts a problem by the pain lines the owner said (up to 8 kept). Is that
    close enough to the chat's problem records, or should the room create records (needs a migration-free
    store first)?
+
+## 9. Round 3 (2026-11-30): lead mode, fewer questions, pi decides (flag `meeting_room_lead`)
+
+Owner instruction: pi asks too many questions; it should decide for itself, keep the conversation moving
+from its own side, ask fewer questions and still be a better partner. CLAUDE.md says one question per
+message and last sentence; it does not say every message must ask. So zero questions is a valid message.
+
+### 9.1 What changed (default off; flag off keeps the old behaviour unchanged)
+
+* Flag `response_rules.brain.meeting_room_lead` (validated in `pi/policy.py`, plumbed `Orders.lead` ->
+  `Settings.lead`). Lead uses the call ledger even when `meeting_room_smart` is off.
+* Question budget in code (`Ledger.question_allowed`): a question is allowed only when a needed slot
+  (business, pain, team, channels) is really unknown AND the last pi turn was not a question; the first
+  two pi turns may each ask. When the budget says no, the question policy is "none" for that turn, the
+  model is told so, and a question that still arrives is cut: the statement before it is kept, and when
+  that is under three words a decision or next step is added.
+* Forward moves in code: a bounded set of fixed decisions and next steps in pi's own voice (English and
+  Urdu script, six each; they say what pi will do about the conversation, never a promise to the owner or
+  team, never a fact the owner did not say). A bare question after the opening gets one prepended. When
+  the model has nothing new, a forward line replaces the silence.
+* Pi decides: once business, a problem and (team or channels) are known (`Ledger.ready`), the model is told
+  `picture_complete` once: say what it understood in one or two sentences, name the first problem, and say
+  the owner can ask for ideas whenever they like, with no question. Ideas themselves still come only on the
+  owner's request, through the filter and the caps (section 7). Assumptions are to be labelled once in the
+  prompt; there is no code check for that yet.
+* `pi_meetings/room_metrics.py`: offline metrics for any call (scripted, recorded or real): question rate per
+  pi turn, longest run of question turns, forward-move rate, repeated questions; `skip` leaves out the
+  opening turns.
+* Tests: `tests/unit/test_pi_room_lead.py` (12). The golden `Call` takes `lead=`.
+
+### 9.2 Offline numbers (the replayed production call, 8 owner turns, scripted models; not live)
+
+| Model | Mode | questions per pi turn | longest question run | forward-move rate | repeated questions |
+|---|---|---|---|---|---|
+| stubborn (asks every turn) | old | 1.00 | 8 | 0.12 | 2 |
+| stubborn | smart | 1.00 | 7 | 0.14 | 0 |
+| stubborn | lead | 0.25 | 2 (the opening) | 0.75 (1.00 after the opening) | 0 |
+| obedient (follows the lead note) | old | 0.25 | 1 | 1.00 | 0 |
+| obedient | lead | 0.12 | 1 | 1.00 | 0 |
+
+"Stubborn" is a model that asks every turn whatever it is told, as in the live room; the lead numbers
+are what the CODE enforces. The wording when a real model follows the lead note is not measured.
+
+### 9.3 Spec check
+
+* Kept: AI disclosure first, no price, no card or ID, one question and last sentence when one is asked,
+  ideas only on the owner's request, through G1-G8 and the caps (2 per problem, 8 per call).
+* Not volunteering ideas: the spec ties free ideas to an owner request, so pi only says the owner can ask.
+  If the owner wants pi to offer ideas on its own once the picture is complete, that deviates from the
+  spec and needs the owner's decision (question 5).
+* The forward lines are statements about pi's own process. "I'll send these points to the team" and
+  similar promises are NOT used; see question 6.
+
+### 9.4 Real-model comparison run (not done; estimate only)
+
+Same 17 golden scenarios plus this replay, each run three times (old, smart, lead) on the `fast` alias:
+about 3 x 18 x 5 turns x 2-3 calls is roughly 800 calls; at mini-class prices cents to a couple of
+dollars, a few dollars more with a judge for "does each turn move forward". An estimate, not a
+measurement; ask the owner first. Report: question rate, longest question run, forward-move rate and
+the share of lead turns where the model ignored the budget (the code cut the question).
+
+### 9.5 Only a live room can confirm
+
+Whether lead feels natural in Urdu and Roman Urdu; whether the fixed forward lines sound repetitive over
+a 20-turn call (six per language); whether pi feels quiet once all needed slots are known (no questions
+after that by design); whether the "pi decides" summaries are accurate on real speech.
+
+## 10. Questions for the owner (round 3)
+
+5. May pi volunteer one or two ideas by itself once the picture is complete (without being asked)? The
+   spec says free ideas follow an owner request; this would be a deviation to approve.
+6. May pi say, without asking, that the team will go through its notes (a statement of the plan, e.g.
+   "the team will see these points"), or is any such sentence a promise to avoid?
+7. Are six fixed forward lines per language enough, or should pi write its own decision lines under the
+   same rules (a model call, checked like an idea)?
+8. Should the needed slots (business, pain, team, channels) change per agent persona or industry?

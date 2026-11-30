@@ -150,6 +150,9 @@ class Settings:
     # the call's ledger of what is known and asked, the repeat and grounding guards and the
     # room's solution requests (workspace flag meeting_room_smart; off by default)
     smart: bool = False
+    # lead mode (workspace flag meeting_room_lead): pi asks only within a question budget and
+    # moves the call forward itself; it uses the ledger even when `smart` is off
+    lead: bool = False
 
 
 @dataclass
@@ -681,7 +684,8 @@ class RoomSpeech:
                     quick = len(heard.split()) >= FILLER_WORDS and not self.speaker_active(
                         turn.speaker_id
                     )
-                    smart = state.settings.smart
+                    lead = state.settings.lead
+                    smart = state.settings.smart or lead
                     if smart:
                         state.ledger.observe_owner(heard)  # a garbled line fills nothing
                     unclear = smart and room_ledger.low_confidence(heard)
@@ -709,6 +713,7 @@ class RoomSpeech:
                             sight_on=self.can_see_screen,
                             ledger=state.ledger if smart else None,
                             unclear=unclear,
+                            lead=lead,
                         )
                     )
                     if quick:
