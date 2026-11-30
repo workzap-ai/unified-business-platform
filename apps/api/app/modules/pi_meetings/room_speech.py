@@ -110,6 +110,19 @@ NOD_GAP_S = 9.0  # at least this long between two nods
 NOD_CAP = 12  # nods in one call
 NOD_ACTIVE_S = 60.0  # pi nods only while it is in the conversation (it spoke this recently)
 ARABIC_SCRIPT = re.compile(r"[؀-ۿ]")
+# letters of scripts nobody in these calls writes (Devanagari, Cyrillic, Greek, CJK, Thai, Hangul)
+_FOREIGN = re.compile("[ऀ-ॿЀ-ӿͰ-Ͽ一-鿿฀-๿가-힯]")
+
+
+def wrong_script(text: str) -> bool:
+    """True when a transcript is mostly in a script no speaker here uses: a wrong guess of the
+    language, not what was said. A stray foreign letter or two in a Latin or Urdu line is fine."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    return len(_FOREIGN.findall(text)) / len(letters) > 0.3
+
+
 SPEECH_CACHE_MAX = 32  # fixed lines (the introduction) are kept as audio so they start at once
 PIECE_S = 0.2  # pi's audio goes out in pieces this long; a cut-off takes effect at the next one
 HEARD_CHARS = 600
@@ -460,20 +473,31 @@ class RoomSpeech:
         if 0 < turn.peak < STT_MIN_PEAK:
             return ""
         audio = wav(resample(turn.pcm, turn.sample_rate, STT_RATE), STT_RATE)
-        try:
-            result = await self.manager.transcribe(
-                self.scope,
-                audio,
-                "audio/wav",
-                alias=STT_ALIAS,
-                purpose=STT_PURPOSE,
-                language=self.session.settings.language or None,
-                prompt=self.stt_prompt(),
-            )
-        except GatewayUnavailable:
-            logger.warning("room_speech_stt_unavailable")
-            return ""
-        text = redacted(join_spoken_digits(result.text or ""), HEARD_CHARS)
+        language = self.session.settings.language or None
+        text = ""
+        # with no language set the model guesses per turn and wrote Urdu speech in Hindi (Devanagari)
+        # and Russian letters (found live): such a turn is read once more as Urdu, never kept
+        for attempt in (language, "ur"):
+            try:
+                result = await self.manager.transcribe(
+                    self.scope,
+                    audio,
+                    "audio/wav",
+                    alias=STT_ALIAS,
+                    purpose=STT_PURPOSE,
+                    language=attempt,
+                    prompt=self.stt_prompt(),
+                )
+            except GatewayUnavailable:
+                logger.warning("room_speech_stt_unavailable")
+                return ""
+            text = redacted(join_spoken_digits(result.text or ""), HEARD_CHARS)
+            if not wrong_script(text):
+                break
+            if attempt == "ur":
+                return ""  # still in a script nobody here uses: unheard, not a wrong guess
+            if language is not None:
+                return ""  # a language was named and the model still ignored it
         if re.sub(r"[^a-z]+", " ", text.lower()).strip() in STT_HINT_ECHOES:
             return ""  # the model repeated the hint on a near-silent turn: nobody said it
         return text

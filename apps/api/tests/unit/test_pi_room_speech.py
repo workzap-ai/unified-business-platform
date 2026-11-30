@@ -163,6 +163,39 @@ async def test_a_person_cannot_cut_pi_off_in_its_first_moment_or_during_the_disc
     assert speech._cut.is_set()
 
 
+def test_a_transcript_in_a_script_nobody_uses_is_a_wrong_guess():
+    from app.modules.pi_meetings.room_speech import wrong_script
+
+    assert wrong_script("नहीं जबाब देने मे ं लेट हो याथा")  # Hindi letters (seen live)
+    assert wrong_script("Большое.")  # Russian letters (seen live)
+    assert not wrong_script("میں نے اپنی شاپ سے ویڈیو ڈالی ہے")  # Urdu
+    assert not wrong_script("pi, meri dukan Lahore mein hai")  # Roman Urdu
+    assert not wrong_script("Media orders, what else?")
+    assert not wrong_script("1234 !!")  # no letters at all
+
+
+async def test_urdu_read_as_hindi_is_read_again_as_urdu():
+    class Guessing(Manager):
+        async def transcribe(self, scope, audio, mime, **kw):
+            self.stt_calls.append((mime, kw))
+            text = (
+                "नहीं जबाब देने में लेट हो गया" if kw["language"] is None else "جواب دینے میں لیٹ ہو گیا"
+            )
+            return SimpleNamespace(text=text)
+
+    manager = Guessing()
+    speech, _, _, _ = build(manager)
+    heard = await speech.hear(turn())
+    assert heard == "جواب دینے میں لیٹ ہو گیا"
+    assert [kw["language"] for _, kw in manager.stt_calls] == [None, "ur"]
+
+
+async def test_a_wrong_script_that_stays_wrong_is_unheard():
+    manager = Manager(heard="Большое.")
+    speech, _, _, _ = build(manager)
+    assert await speech.hear(turn()) == ""
+
+
 async def test_speech_to_text_down_is_silence_not_a_crash():
     manager = Manager()
     manager.fail_stt = True
