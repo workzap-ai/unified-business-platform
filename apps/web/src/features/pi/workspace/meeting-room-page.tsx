@@ -186,25 +186,26 @@ function RoomView() {
           </div>
         }
       />
-      {Boolean(
-        enter.error ||
-        end.error ||
-        remove.error ||
-        mute.error ||
-        present.error ||
-        setPi.error,
-      ) && (
-        <Notice tone="danger" className="mb-3">
-          {failure(
-            enter.error ??
-              end.error ??
-              remove.error ??
-              mute.error ??
-              present.error ??
-              setPi.error,
-          )}
-        </Notice>
-      )}
+      {!ended &&
+        Boolean(
+          enter.error ||
+          end.error ||
+          remove.error ||
+          mute.error ||
+          present.error ||
+          setPi.error,
+        ) && (
+          <Notice tone="danger" className="mb-3">
+            {failure(
+              enter.error ??
+                end.error ??
+                remove.error ??
+                mute.error ??
+                present.error ??
+                setPi.error,
+            )}
+          </Notice>
+        )}
       {ended ? (
         <Card>
           <CardBody className="space-y-2" role="status">
