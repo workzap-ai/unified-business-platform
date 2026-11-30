@@ -205,6 +205,7 @@ class Sight:
         self._last_sig: list[int] | None = None
         self._note = ""
         self._note_at = 0.0
+        self._site = ""  # the public site named with the current note, or ''
         self._asked = False
 
     def ask(self) -> None:
@@ -217,11 +218,15 @@ class Sight:
         """A screen has started to be shared: nothing is known about it yet."""
         self.sharing = True
         self.looks_done = 0
-        self._note = ""
+        self._note = self._site = ""
 
     def end(self) -> None:
         self.sharing = False
-        self._note = ""
+        self._note = self._site = ""
+
+    def current_site(self) -> str:
+        """The public site on the screen now (with a current note), or ''."""
+        return self._site if self.current() else ""
 
     def state(self) -> str:
         """What the people in the room are shown about pi and the shared screen: 'none' (nothing is
@@ -275,9 +280,10 @@ class Sight:
             logger.warning("room_sight_failed")
             return ""
         if not note:
-            self._note = ""  # a private screen: whatever was known before is no longer shown
+            # a private screen: whatever was known before is no longer shown
+            self._note = self._site = ""
             return ""
-        self._note, self._note_at = note, self.clock()
+        self._note, self._note_at, self._site = note, self.clock(), site
         if self.on_note:
             await self.on_note(note)
         if site and self.on_site:  # never from a private screen: that returned above

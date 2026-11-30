@@ -22,6 +22,7 @@ import secrets
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -62,7 +63,6 @@ WATCH_EVERY = (
 )
 SEE_SCREEN_ENV = "PI_ROOM_SEE_SCREEN"  # "1" lets pi look at a shared screen; off by default
 SCREEN_NOTE = "[On screen] "
-SITE_NOTE = "[About what is on screen] "
 _background: set[asyncio.Task[None]] = set()  # research tasks kept alive until they finish
 
 
@@ -72,7 +72,9 @@ def _research(settings: Settings, manager: Any, scope: Any) -> Research:
     outbound = outbound_client(settings, httpx.AsyncClient(timeout=10, follow_redirects=False))
 
     async def fetch(url: str) -> dict[str, Any] | None:
-        return await asyncio.wait_for(links._page(outbound, url), 15)
+        site = urlsplit(url).hostname or ""
+        # redirects stay on the same registered domain (rule-auditor: a hop could go anywhere)
+        return await asyncio.wait_for(links._page(outbound, url, same_site=site), 15)
 
     async def summarise(site: str, text: str) -> str:
         response = await manager.complete(
@@ -232,12 +234,13 @@ async def run_room(
 
     async def on_screen_site(site: str) -> None:
         """A public site or product is on the shared screen: pi reads up on it in the
-        background (the look loop never waits for it) and notes what it learned."""
+        background (the look loop never waits for it). What it learned stays with pi for this
+        call only: it is never written into the transcript as something pi said, so no summary
+        or memory extractor lifts unchecked web text (rule-auditor, 2026-11-30)."""
 
         async def learn() -> None:
             about = await research.learn(site)
-            if about:
-                await on_line(voice.PI_LABEL, SITE_NOTE + f"{site}: {about}")
+            logger.info("room_screen_research learned=%s chars=%d", bool(about), len(about))
 
         task = asyncio.create_task(learn())
         _background.add(task)
@@ -305,7 +308,7 @@ async def run_room(
     speech.can_see_screen = see_screen
     speech.screen = lambda: (sight.sharing, sight.current())
     speech.look_now = sight.ask
-    speech.screen_about = research.current
+    speech.screen_about = lambda: research.about(sight.current_site())
     run = RoomRun(speech, clock=time.monotonic)
     run.apply(orders)
     stop = asyncio.Event()

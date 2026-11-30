@@ -45,19 +45,42 @@ Fetch = Callable[[str], Awaitable[dict[str, Any] | None]]
 Summarise = Callable[[str, str], Awaitable[str]]
 
 
+# second-level labels under a country code: "shop.com.pk" keeps three labels, not two
+_SECOND_LEVEL = frozenset({"com", "co", "net", "org", "gov", "edu", "ac"})
+# a summary that describes a person rather than a product is not kept (rule-auditor: a domain
+# can be someone's own name)
+PERSONAL = re.compile(
+    r"\b(?:personal\s+(?:website|site|blog|page)|portfolio|resume|cv|my\s+name\s+is|"
+    r"about\s+me|freelancer)\b",
+    re.IGNORECASE,
+)
+
+
+def registrable(host: str) -> str:
+    """The registered domain only: a customer's own subdomain ("clientco.slack.com") names
+    them, so only "slack.com" is ever read (rule-auditor, 2026-11-30)."""
+    labels = host.split(".")
+    keep = 3 if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
+    return ".".join(labels[-keep:])
+
+
 def site_of(raw: str) -> str:
-    """The domain from a `SITE:` answer, lower case without www, or '' when it is not one."""
+    """The registered domain from a `SITE:` answer, lower case, or '' when it is not one."""
     value = (raw or "").strip().lower().removeprefix("https://").removeprefix("http://")
-    value = value.split("/")[0].removeprefix("www.").strip(" .")
+    value = value.split("/")[0].split(":")[0].strip(" .")
     if not DOMAIN.match(value):
         return ""
-    if any(value == s or value.endswith("." + s) for s in SKIP):
+    value = registrable(value)
+    if value in SKIP or redacted(value, 80) != value:
         return ""
     return value
 
 
 def clean_about(text: str) -> str:
-    """The summary as it may be kept: lines with a price dropped, redacted, capped."""
+    """The summary as it may be kept: lines with a price dropped, redacted, capped; '' when it
+    describes a person rather than a product."""
+    if PERSONAL.search(text or ""):
+        return ""
     lines = [
         " ".join(line.strip(" -•*").split())
         for line in (text or "").splitlines()
@@ -71,7 +94,6 @@ class Research:
         self.fetch = fetch
         self.summarise = summarise
         self.known: dict[str, str] = {}  # domain -> what pi learned ('' while reading or failed)
-        self._last = ""
 
     async def learn(self, site: str) -> str:
         """Read and keep what `site` is about; '' when already read, over the cap or unreadable."""
@@ -89,9 +111,11 @@ class Research:
             return ""
         if about:
             self.known[site] = about
-            self._last = f"{site}: {about}"
         return about
 
-    def current(self) -> str:
-        """What pi learned about the last site it researched in this call, or ''."""
-        return self._last
+    def about(self, site: str) -> str:
+        """What pi learned about `site` ('domain: text'), or ''. Called with the site on the
+        screen right now, so a site that is no longer shown is never described (rule-auditor)."""
+        site = site_of(site)
+        found = self.known.get(site, "") if site else ""
+        return f"{site}: {found}" if found else ""

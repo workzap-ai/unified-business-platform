@@ -709,6 +709,31 @@ def _seen(ctx: dict[str, Any]) -> str:
     return " ".join([*lines, str(ctx.get("latest_customer_message", ""))])
 
 
+# words that turn naming the product on screen into recommending it (English and Roman Urdu)
+_PUSH = re.compile(
+    r"\b(?:recommend\w*|suggest\w*|try|use|using|switch\w*|move\s+to|go\s+with|best|better|"
+    r"should|must|sign\s+up|buy|istemal|kar\s+lein|karein|lein|behtar|zaroor)\b",
+    re.IGNORECASE,
+)
+
+
+def pushes_screen_product(said: str, screen_about: str) -> bool:
+    """A reply that recommends the product read up on from the shared screen (rule-auditor,
+    2026-11-30: 'never recommend it' was only in the prompt). screen_about is 'domain: text';
+    the product's name is the domain's first label. Naming it ("I see your Shopify store") is
+    fine; a sentence that names it and pushes it is not."""
+    domain = screen_about.split(":", 1)[0].strip().lower() if screen_about else ""
+    brand = domain.split(".", 1)[0]
+    if len(brand) < 3:
+        return False
+    for sentence in re.split(r"(?<=[.!?؟۔])\s+", said):
+        if re.search(rf"\b{re.escape(brand)}\b", sentence, re.IGNORECASE) and _PUSH.search(
+            sentence
+        ):
+            return True
+    return False
+
+
 async def reply_to(
     manager: Any,
     scope: WorkspaceScope,
@@ -1023,6 +1048,9 @@ async def reply_to(
             said = ""
         elif meeting_memory.leaks(said, seen, block):
             why = "memory_leak"
+            said = ""
+        elif pushes_screen_product(said, screen_about):
+            why = "screen_product"
             said = ""
         if said:
             return Spoken(

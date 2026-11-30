@@ -72,13 +72,20 @@ def _meta(raw: str) -> dict[str, str]:
     return found
 
 
-async def _get(outbound: Any, url: str, accept: str) -> tuple[str, str, str] | None:
+async def _get(
+    outbound: Any, url: str, accept: str, *, same_site: str | None = None
+) -> tuple[str, str, str] | None:
     """(final url, content type, text) or None. Follows up to 3 redirects; each hop is
-    checked again by the outbound client."""
+    checked again by the outbound client. With `same_site`, every hop must stay on that host
+    or one of its subdomains."""
     from app.integrations.errors import IntegrationError
 
     for _ in range(4):
-        if urlsplit(url).scheme != "https":
+        parts = urlsplit(url)
+        if parts.scheme != "https":
+            return None
+        host = (parts.hostname or "").lower()
+        if same_site and not (host == same_site or host.endswith("." + same_site)):
             return None
         try:
             response = await outbound.request(
@@ -131,10 +138,10 @@ async def _youtube(outbound: Any, video: str) -> dict[str, Any] | None:
     }
 
 
-async def _page(outbound: Any, url: str) -> dict[str, Any] | None:
+async def _page(outbound: Any, url: str, *, same_site: str | None = None) -> dict[str, Any] | None:
     from app.modules.pi_saas.teach import html_to_text
 
-    got = await _get(outbound, url, "text/html,text/plain")
+    got = await _get(outbound, url, "text/html,text/plain", same_site=same_site)
     if got is None:
         return None
     _, kind, raw = got
