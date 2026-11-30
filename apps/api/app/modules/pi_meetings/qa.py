@@ -18,6 +18,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.pi.memory_ledger import redacted
+from app.modules.pi_meetings import grounding
 from app.shared.scope import WorkspaceScope
 
 logger = logging.getLogger(__name__)
@@ -153,8 +154,12 @@ async def ask(
     partial: bool,
     language: str = "",
     persona: str = "",
+    check_figures: bool = False,
 ) -> Answer:
-    """The model's answer, kept only when it cites a line it was shown. Raises `AskFailed`."""
+    """The model's answer, kept only when it cites a line it was shown. Raises `AskFailed`.
+
+    With `check_figures` an answer that holds a figure none of its cited lines contains is not
+    offered as an answer either (see `grounding`)."""
     from app.ai.errors import GatewayUnavailable
     from app.ai.types import Message
 
@@ -188,4 +193,7 @@ async def ask(
     if not cited or not text:
         # nothing in the meeting backs it, or it could not be cleaned: not offered as an answer
         return Answer(found=False, partial=partial)
+    if check_figures and not grounding.supported(text, (x.text for x in cited)):
+        logger.info("pi_meeting_ask_figure_not_in_sources")
+        return Answer(found=False, partial=partial)  # a figure the lines never said
     return Answer(found=True, text=text, sources=cited, partial=partial)
