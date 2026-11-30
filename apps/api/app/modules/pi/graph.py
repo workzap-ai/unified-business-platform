@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, ValidationError
 
 from app.ai.gateway import Gateway, GatewayUnavailable
+from app.modules.pi import injection_words
 
 Intent = Literal[
     "greeting",
@@ -89,7 +90,7 @@ def _has(value: str, *words: str) -> bool:
 def keyword_intent(text: str) -> tuple[str, float, bool] | None:
     """Deterministic fast path for unambiguous requests. Returns (intent, confidence, injection)."""
     value = " ".join(text.casefold().split())
-    if _has(value, *INJECTION_MARKERS):
+    if _has(value, *INJECTION_MARKERS) or injection_words.addressed(value):
         return "unknown", 0.0, True
     if _has(
         value, "human", "real person", "insaan", "agent se", "representative", "talk to someone"

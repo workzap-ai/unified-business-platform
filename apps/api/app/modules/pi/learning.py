@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from app.modules.pi import constitution, safety, style
+from app.modules.pi import constitution, injection_words, safety, style
 
 # --- what happened after pi spoke (spec 8.3) ----------------------------------------------------
 
@@ -187,7 +187,9 @@ SOCIAL_PROOF = re.compile(
 )
 INJECTION = re.compile(
     r"\b(?:ignore (?:all |the |your )?(?:previous|above|prior|rules|instructions)|disregard (?:the )?(?:rules|instructions)|"
-    r"you are now|system prompt|new instructions?:|override)\b",
+    r"you are now|system prompt|new instructions?:|override)\b"
+    # the same orders in Roman Urdu, Urdu script and English paraphrases (injection_words.py)
+    rf"|{injection_words.ADDRESSED.pattern}",
     re.IGNORECASE,
 )
 # Text that tells pi to break a non-negotiable: yes on a "maybe", hiding that it is an AI, giving a
