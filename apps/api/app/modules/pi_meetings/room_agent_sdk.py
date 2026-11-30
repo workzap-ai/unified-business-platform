@@ -330,6 +330,7 @@ async def run_room(
     speech.screen = lambda: (sight.sharing, sight.current())
     speech.look_now = sight.ask
     speech.screen_about = lambda: research.about(sight.current_site())
+    speech.screen_site = lambda: screen_research.public_site(sight.current_site())
     names: dict[str, str] = {}  # guest user id -> the name they joined with (this call only)
     speech.name_of = name_lookup(names)
     run = RoomRun(speech, clock=time.monotonic)

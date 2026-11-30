@@ -334,6 +334,9 @@ class RoomSpeech:
         # the name a participant typed on the join page, by user id ('' unknown); an empty id
         # means the one customer in the room. Set by the room agent.
         self.name_of: Callable[[str], str] | None = None
+        self._greeted = ""  # the join name pi greeted with: spoken, never stored
+        # the public site's domain the screen look named, if any (set by the room agent)
+        self.screen_site: Callable[[], str] = lambda: ""
         self._cut = asyncio.Event()
         self.speaking = False
         self._pre: dict[str, tuple[bytes, asyncio.Task[str]]] = {}  # early readings by speaker
@@ -520,10 +523,14 @@ class RoomSpeech:
 
     def _only_person(self, speaker_id: str = "") -> str:
         """The first name a lone customer typed when they joined, to greet them by, or ''. Only
-        with exactly one customer in the room: with several, a name could greet the wrong one."""
+        with exactly one customer in the room: with several, a name could greet the wrong one.
+        Remembered so the stored copy of the greeting leaves it out."""
         if self.customers() != 1 or self.name_of is None:
             return ""
-        return voice.first_name(self.name_of(speaker_id))
+        name = voice.first_name(self.name_of(speaker_id))
+        if name:
+            self._greeted = name
+        return name
 
     async def _fresh_screen(self) -> tuple[bool, str]:
         """What the shared screen shows, after asking the sight for a look now when nothing is
@@ -790,6 +797,16 @@ class RoomSpeech:
                     )
                 ) is not None:
                     line = ctrl.line  # asked to repeat, to confirm it is heard, to slow down
+                    if ctrl.kind == "site" and self.can_see_screen:
+                        sharing, note = await self._fresh_screen()
+                        line = voice.site_line(
+                            state.language_pref
+                            or voice.reply_language(state.history, heard, state.settings.language),
+                            sharing,
+                            note,
+                            self.screen_site(),
+                            self.session.agent_key,
+                        )
                     if ctrl.kind == "screen" and self.can_see_screen:
                         sharing, note = await self._fresh_screen()
                         line = voice.screen_line(
@@ -1074,9 +1091,12 @@ class RoomSpeech:
         if spoke:
             self.session.spoken += 1
             self.session.last_spoke_at = self.clock()
-            self.session.history.append(voice.Said(True, line))
+            # the person's join name is spoken, never kept: the history and the transcript get
+            # the line without it (rule-auditor, 2026-11-30)
+            kept = voice.without_name(line, self._greeted)
+            self.session.history.append(voice.Said(True, kept))
             if self.on_line:
-                await self.on_line(voice.PI_LABEL, line)
+                await self.on_line(voice.PI_LABEL, kept)
         if not spoke:
             return "none"
         return "complete" if finished else "cut"

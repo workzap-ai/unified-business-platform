@@ -64,16 +64,21 @@ def registrable(host: str) -> str:
     return ".".join(labels[-keep:])
 
 
-def site_of(raw: str) -> str:
-    """The registered domain from a `SITE:` answer, lower case, or '' when it is not one."""
+def public_site(raw: str) -> str:
+    """The registered domain from a `SITE:` answer, lower case, or '' when it is not one. What pi
+    may say when asked which site is on the screen."""
     value = (raw or "").strip().lower().removeprefix("https://").removeprefix("http://")
     value = value.split("/")[0].split(":")[0].strip(" .")
-    if not DOMAIN.match(value):
+    if not DOMAIN.match(value) or value == "localhost":
         return ""
     value = registrable(value)
-    if value in SKIP or redacted(value, 80) != value:
-        return ""
-    return value
+    return value if redacted(value, 80) == value else ""
+
+
+def site_of(raw: str) -> str:
+    """The domain to read up on: a public site, minus search engines and the call's own platform."""
+    value = public_site(raw)
+    return "" if value in SKIP else value
 
 
 def clean_about(text: str) -> str:
