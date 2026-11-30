@@ -112,7 +112,7 @@ const MODES: Array<{ id: Mode; label: string }> = [
 
 function Who({ line }: { line: LiveLine }) {
   return (
-    <span className="mr-1.5 inline-block rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
+    <span className="mr-1.5 inline-block rounded-full bg-primary/20 px-2 py-0.5 text-xs font-medium text-primary [.pi-room__captions_&]:bg-white/15 [.pi-room__captions_&]:text-white">
       {line.role === "pi" ? "pi (AI)" : line.name || "Speaker"}
     </span>
   );
@@ -127,9 +127,12 @@ function Original({ line }: { line: LiveLine }) {
 export function LiveCaptions({
   state,
   fallback,
+  stage = false,
 }: {
   state: LiveState;
   fallback: ReactNode;
+  /** Drawn over the dark stage (white text, no card) instead of as a card on the page. */
+  stage?: boolean;
 }) {
   // the room is drawn only in the browser (never on the server), so the saved choice is read here
   const [mode, setMode] = useState<Mode>(readMode);
@@ -146,10 +149,16 @@ export function LiveCaptions({
   return (
     <div
       aria-live="polite"
-      className="space-y-1.5 rounded-xl border border-border bg-surface-muted px-3 py-2.5 text-sm"
+      className={
+        stage
+          ? "space-y-1.5 px-3 py-2.5"
+          : "space-y-1.5 rounded-xl border border-border bg-surface-muted px-3 py-2.5 text-sm"
+      }
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span
+          className={`flex items-center gap-1 text-xs ${stage ? "text-[var(--room-muted)]" : "text-muted-foreground"}`}
+        >
           <Languages className="size-3.5" /> Captions
         </span>
         <div
@@ -163,10 +172,12 @@ export function LiveCaptions({
               type="button"
               aria-pressed={mode === m.id}
               onClick={() => choose(m.id)}
-              className={`rounded-full px-2 py-0.5 ${
+              className={`min-h-6 rounded-full px-2.5 py-0.5 ${
                 mode === m.id
                   ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-surface"
+                  : stage
+                    ? "text-[var(--room-muted)] hover:bg-white/10"
+                    : "text-muted-foreground hover:bg-surface"
               }`}
             >
               {m.label}
@@ -190,7 +201,9 @@ export function LiveCaptions({
                 dir={line.tr_lang === "ur" ? "rtl" : "ltr"}
                 lang={line.tr_lang}
                 className={
-                  showOriginal ? "pl-2 text-muted-foreground" : undefined
+                  showOriginal
+                    ? `pl-2 ${stage ? "text-[var(--room-muted)]" : "text-muted-foreground"}`
+                    : undefined
                 }
               >
                 {!showOriginal && <Who line={line} />}
@@ -214,7 +227,13 @@ const NOTE_LABELS: Record<string, string> = {
 
 /** pi's private tips and notes for staff. Hidden from guests by the server; it is also visible if
  *  the staff member shares this window, so it says so. */
-export function CopilotPanel({ state }: { state: LiveState }) {
+export function CopilotPanel({
+  state,
+  stage = false,
+}: {
+  state: LiveState;
+  stage?: boolean;
+}) {
   const [kept, setKept] = useState<Record<number, "busy" | "done" | "failed">>(
     {},
   );
@@ -237,18 +256,28 @@ export function CopilotPanel({ state }: { state: LiveState }) {
   return (
     <section
       aria-label="pi copilot"
-      className="space-y-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm"
+      className={
+        stage
+          ? "space-y-2 px-3 py-3 text-sm"
+          : "space-y-2 rounded-xl border border-border bg-surface px-3 py-2.5 text-sm"
+      }
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-medium">
           <Lightbulb className="size-4 text-primary" /> pi copilot
         </h2>
-        <span className="text-xs text-muted-foreground">
+        <span
+          className={`text-xs ${stage ? "text-[var(--room-muted)]" : "text-muted-foreground"}`}
+        >
           Only you see this. Others can if you share this window.
         </span>
       </div>
       {items.length === 0 ? (
-        <p className="text-muted-foreground">
+        <p
+          className={
+            stage ? "text-[var(--room-muted)]" : "text-muted-foreground"
+          }
+        >
           Tips and notes appear here as the customer speaks.
         </p>
       ) : (

@@ -676,7 +676,12 @@ async def end_room(
     try:
         await provider.end_call(room.call_id)
     except RoomProviderError as error:
-        raise _failed(error) from None
+        # the service refusing to end a call that is already over (everyone left, or it ended by
+        # itself) is not a failure for the host: the call is over, which is what they asked for.
+        # An unreachable service or a rejected key still is, and the room stays open.
+        if error.code != "ROOM_PROVIDER_REFUSED":
+            raise _failed(error) from None
+        logger.warning("room_end_refused_treated_as_ended")
     room.state = "ended"
     room.ended_at = room.ended_at or datetime.now(UTC)
     room.transcript_state = "pending"

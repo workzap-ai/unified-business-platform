@@ -219,6 +219,38 @@ async def test_a_staff_token_is_for_their_own_id_and_this_call_and_closes_with_t
     await pi.close()
 
 
+async def test_ending_a_call_the_service_already_ended_is_not_an_error(api, business_db, provider):
+    """Seen live: the host pressed End after everyone had left; the service refused, the page said
+    "That did not work" above "The call has ended"."""
+    pi, conv, scope = await workspace(api, business_db, "369100099")
+    await switch(api)
+    mid = (await open_room(api)).json()["meeting"]["id"]
+
+    async def refused(call_id):
+        raise RoomProviderError("ROOM_PROVIDER_REFUSED", "refused", 502)
+
+    provider.end_call = refused
+    ended = await api.post(f"{BASE}/{mid}/room/end")
+    assert ended.status_code == 200 and ended.json()["room"]["state"] == "ended"
+    await pi.close()
+
+
+async def test_ending_a_call_stays_open_when_the_service_cannot_be_reached(
+    api, business_db, provider
+):
+    pi, conv, scope = await workspace(api, business_db, "369100098")
+    await switch(api)
+    mid = (await open_room(api)).json()["meeting"]["id"]
+
+    async def down(call_id):
+        raise RoomProviderError("ROOM_PROVIDER_UNREACHABLE", "down", 503)
+
+    provider.end_call = down
+    out = await api.post(f"{BASE}/{mid}/room/end")
+    assert out.status_code == 503
+    await pi.close()
+
+
 async def test_a_guest_enters_only_after_consent_with_a_token_for_their_own_id(
     api, business_db, provider
 ):
