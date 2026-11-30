@@ -143,3 +143,44 @@ def test_earlier_calls_are_speakable_and_cannot_be_recited() -> None:
     assert meeting_memory.leaks("Last time, Karachi came up.", "hello", spoken)
     assert not meeting_memory.leaks("Last time we spoke about lost orders.", "hello", spoken)
     assert not meeting_memory.leaks("Karachi again?", "my Karachi branch", spoken)
+
+
+class FakeKind:
+    """What the SDK gives for a track type: an object whose str is 'TrackType.X'."""
+
+    def __init__(self, label: str) -> None:
+        self.label = label
+
+    def __str__(self) -> str:
+        return f"TrackType.{self.label}"
+
+
+def test_a_share_is_found_whether_the_sdk_calls_it_screen_share_or_video() -> None:
+    """Found live: a shared screen reached the agent as VIDEO, the agent only accepted
+    SCREEN_SHARE, so pi never saw the share. The agent never subscribes to cameras."""
+    assert room_sight.is_shared_screen(FakeKind("SCREEN_SHARE"))
+    assert room_sight.is_shared_screen(FakeKind("VIDEO"))
+    assert room_sight.is_shared_screen(SimpleNamespace(name="SCREEN_SHARE"))
+    assert not room_sight.is_shared_screen(FakeKind("AUDIO"))
+    assert not room_sight.is_shared_screen(FakeKind("SCREEN_SHARE_AUDIO"))
+    assert not room_sight.is_shared_screen(None)
+    assert room_sight.track_kind(FakeKind("VIDEO")) == "VIDEO"
+
+
+def test_a_small_picture_is_a_camera_and_is_never_looked_at() -> None:
+    assert room_sight.looks_like_screen(1280, 720)
+    assert room_sight.looks_like_screen(1920, 1080)
+    assert not room_sight.looks_like_screen(640, 480)  # a typical camera
+    assert not room_sight.looks_like_screen(320, 240)
+    assert not room_sight.looks_like_screen(480, 854)  # a phone camera, portrait
+
+
+async def test_with_sight_on_the_reply_model_is_told_it_can_look() -> None:
+    scope = WorkspaceScope.system(uuid4(), uuid4(), frozenset(), "t")
+    history = [voice.Said(True, "Hi."), voice.Said(False, "I run a shop")]
+    on = Recorder("I am looking.")
+    await voice.reply_to(on, scope, history, "can you see it", sight_on=True)
+    assert '"sight": "on"' in on.bodies[0] or '"sight":"on"' in on.bodies[0]
+    off = Recorder("Tell me.")
+    await voice.reply_to(off, scope, history, "can you see it")
+    assert "sight" not in off.bodies[0]

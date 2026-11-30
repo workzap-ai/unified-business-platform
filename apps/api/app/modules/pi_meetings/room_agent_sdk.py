@@ -262,10 +262,18 @@ async def run_room(
 
     async def watch_screen(remote: Any) -> None:
         """Looks at a shared screen now and then; ends when the share ends. Never raises."""
-        sight.begin()
-        logger.info("room_screen_shared")
+        begun = False
         try:
             async for frame in remote.video_frames():
+                if not room_sight.looks_like_screen(frame.width, frame.height):
+                    # a small picture is a camera: pi does not look at people, and a camera is
+                    # not a shared screen
+                    logger.info("room_video_skipped frame=%dx%d", frame.width, frame.height)
+                    return
+                if not begun:
+                    begun = True
+                    sight.begin()
+                    logger.info("room_screen_shared frame=%dx%d", frame.width, frame.height)
                 note = await sight.look(frame.data, frame.width, frame.height)
                 if note or sight.looks:  # sizes and counts only, never what was seen
                     logger.info(
@@ -282,21 +290,29 @@ async def run_room(
         except Exception:  # noqa: BLE001 - sight is a bonus
             logger.warning("room_screen_watch_ended")
         finally:
-            sight.end()
+            if begun:
+                sight.end()
             logger.info("room_screen_stopped")
 
     screen_tasks: set[asyncio.Task[None]] = set()
 
     def on_track(remote: Any) -> None:
-        from getstream_rtc import TrackType
-
         kind = getattr(remote, "track_type", None)
         # which kinds of track reach the agent, with no names: tells 'not received' from 'not read'
-        logger.info("room_track kind=%s see_screen=%s", getattr(kind, "name", kind), see_screen)
+        published = [
+            room_sight.track_kind(t)
+            for t in getattr(getattr(remote, "participant", None), "published_tracks", []) or []
+        ]
+        logger.info(
+            "room_track kind=%s published=%s see_screen=%s",
+            room_sight.track_kind(kind),
+            published,
+            see_screen,
+        )
         if not see_screen:
             return
-        if kind != TrackType.SCREEN_SHARE:
-            return  # a camera or audio: not looked at
+        if not room_sight.is_shared_screen(kind):
+            return  # audio: not looked at
         task = asyncio.create_task(watch_screen(remote))
         screen_tasks.add(task)
         task.add_done_callback(screen_tasks.discard)

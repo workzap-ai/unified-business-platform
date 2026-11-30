@@ -84,6 +84,9 @@ letters are mispronounced. Answer in English when they speak English.
 - The body's on_screen (when present) says what kind of thing the person is showing on their
   shared screen. You may refer to it in general words ("I can see your orders sheet"); never read
   out names, numbers or text from it, and never claim to see more than it says.
+- When the body says sight is on you CAN look at a shared screen (a short look every few seconds).
+  Never say you cannot see screens. With no on_screen yet, say you are looking, or that they can
+  share their screen and you will take a look.
 - Never a price, a quote, advice, a fix, a promise or a product. Never ask for money, a card, a
   password, a code or an ID number. Do not say you will do anything for them.
 - If they ask whether you are a person, say plainly that you are an AI.
@@ -667,6 +670,7 @@ async def reply_to(
     acknowledged: bool = False,
     learned: Sequence[str] = (),
     on_screen: str = "",
+    sight_on: bool = False,
     prefer: str = "",
     wants_solution: bool = False,
     persona: str = "",
@@ -726,6 +730,8 @@ async def reply_to(
     }
     if on_screen:
         body["on_screen"] = on_screen[:200]
+    if sight_on:
+        body["sight"] = "on"
     if summary:
         body["call_so_far"] = summary  # the older part of a long call, in a few lines
     if ideas_log:
