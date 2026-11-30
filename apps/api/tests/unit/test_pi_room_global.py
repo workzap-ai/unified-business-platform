@@ -77,7 +77,7 @@ async def test_faster_undoes_slower() -> None:
     assert session.slow is False
 
 
-async def test_speech_to_text_is_told_the_places_and_trade_words_but_not_what_pi_learned() -> None:
+async def test_speech_to_text_is_told_the_places_but_no_trade_words_or_what_pi_learned() -> None:
     seen = []
 
     class Hear(Manager):
@@ -89,7 +89,8 @@ async def test_speech_to_text_is_told_the_places_and_trade_words_but_not_what_pi
     session.facts = ["tailoring shop, bridal wear"]
     await speech.on_turn(turn())
     # pi's own notes stay out of the prompt: a wrong note came back as the heard words (found live)
-    assert "Lahore" in seen[0] and "dukaan" in seen[0] and seen[0].startswith("Workzap")
+    # trade words stay out too: a faint turn came back as "kapron ki dukaan" (found live)
+    assert "Lahore" in seen[0] and "dukaan" not in seen[0] and seen[0].startswith("Workzap")
     assert "tailoring shop" not in seen[0]
 
 

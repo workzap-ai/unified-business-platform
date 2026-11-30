@@ -49,17 +49,15 @@ STT_HINT = "Workzap, pi."
 # places and common words people in these calls say: speech-to-text writes them right
 # more often when it has seen them (found live: Lahore was written 'Lourdes')
 STT_PLACES = "Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta."
-# words small businesses here say, in both scripts: speech-to-text writes them right more often
-# when it has seen them (found live: "kapron ki dukaan" was heard as "a platform")
-STT_VOCAB = (
-    "kapron ki dukaan, kapre, کپڑوں کی دکان, orders, آرڈر, WhatsApp, Shopify, delivery, customers, "
-    "جواب, raat, رات."
-)
+# No business or trade words go in the prompt: on a faint or noisy turn the model writes the
+# prompt back as if it was said (found live: "kapron ki dukaan" appeared when nobody said it).
+STT_VOCAB = ""
 # a turn whose loudest moment stayed under this was room noise or a breath, not speech
 # (live test 18: sentences like 'I'm a ... idiot' were written out of silence)
 STT_MIN_PEAK = 650
 STT_HINT_ECHOES = frozenset({"workzap pi", "pi workzap"})
 STT_PURPOSE = "meeting_room_stt"
+_PROMPT_WORDS = frozenset(re.findall(r"[a-z]+", f"{STT_HINT} {STT_PLACES} {STT_VOCAB}".lower()))
 STT_RATE = 16000  # a turn is sent to speech to text at this rate
 TTS_RATE = 24000  # the rate of raw speech from the text to speech service
 # a person's short pieces of one sentence are joined for this long (a pause ends a turn at 0.65 s,
@@ -584,6 +582,9 @@ class RoomSpeech:
                 return ""  # a language was named and the model still ignored it
         if re.sub(r"[^a-z]+", " ", text.lower()).strip() in STT_HINT_ECHOES:
             return ""  # the model repeated the hint on a near-silent turn: nobody said it
+        words = re.findall(r"[a-z]+", text.lower())
+        if 0 < len(words) <= 4 and set(words) <= _PROMPT_WORDS:
+            return ""  # only words that were in the prompt: it was written back, not said
         return text
 
     async def on_turn(self, turn: Turn) -> str:

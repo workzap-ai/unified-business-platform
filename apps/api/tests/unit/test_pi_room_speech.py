@@ -276,7 +276,7 @@ def test_what_pi_noted_never_goes_back_into_the_speech_to_text_prompt():
     session.facts.append("sells a platform for users")
     prompt = speech.stt_prompt()
     assert "platform" not in prompt
-    assert "dukaan" in prompt and "Lahore" in prompt and prompt.startswith(room_speech.STT_HINT)
+    assert "dukaan" not in prompt and "Lahore" in prompt and prompt.startswith(room_speech.STT_HINT)
 
 
 async def test_pi_reports_what_it_did_after_the_disclosure_and_after_a_spoken_turn():
@@ -402,3 +402,9 @@ async def test_repair_asks_once_to_repeat_only_after_the_disclosure_and_only_whe
     # not again at once, and never more than the cap
     assert await speech.on_turn(turn()) == "unheard"
     assert session.repairs == 1
+
+
+async def test_words_that_were_only_in_the_prompt_are_not_taken_as_said():
+    """Found live: a faint turn came back as the prompt's own words."""
+    speech, _, _, _ = build(Manager(heard="Lahore Karachi"))
+    assert await speech.hear(Turn("g_1", b"\x10\x00" * 48000, 48000, 0.0, 1.0)) == ""

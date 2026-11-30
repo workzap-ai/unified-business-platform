@@ -111,7 +111,7 @@ const MODES: Array<{ id: Mode; label: string }> = [
 
 function Who({ line }: { line: LiveLine }) {
   return (
-    <span className="mr-1.5 inline-block rounded-full bg-primary/20 px-2 py-0.5 text-xs font-medium text-primary [.pi-room__captions_&]:bg-white/15 [.pi-room__captions_&]:text-white">
+    <span className="mb-0.5 block w-fit rounded-full bg-primary/20 px-2 py-0.5 text-xs font-medium text-primary [.pi-room__captions_&]:bg-white/15 [.pi-room__captions_&]:text-white">
       {line.role === "pi" ? "pi (AI)" : line.name || "Speaker"}
     </span>
   );
