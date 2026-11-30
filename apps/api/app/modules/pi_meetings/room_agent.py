@@ -94,6 +94,7 @@ class RoomRun:
         session.muted = orders.muted or not orders.speak
         session.settings.mode = "speak" if orders.speak else "off"
         session.settings.intake = orders.intake
+        session.settings.smart = orders.smart
         session.settings.language = orders.language
         session.persona = orders.persona
         session.agent_key = orders.agent_key

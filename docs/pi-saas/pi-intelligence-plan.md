@@ -131,3 +131,102 @@ figures, so the check errs towards "not said"); effect on answer quality; the ra
 3. Existing conflicts still open: blueprint cost versus "pi never prices"; options comparison versus
    the 2 plus 2 free-idea cap (see `pi-core-intelligence-coverage.md`).
 4. For intake questions (gap 8), is a SPIN-shaped ordering acceptable inside the one-question-last rule?
+
+## 7. Round 2 (2026-11-30): the room conversation (evidence: production room 4f88b38a)
+
+Evidence from a production room (48 transcript lines): the owner described a clothes shop in Lahore,
+WhatsApp and Shopify orders, late replies at night, 11 staff, no one online at night, then asked
+clearly which system to build and which features to keep. pi asked "how many staff" three times and
+"how do orders come" twice, asked "did I understand correctly?" over and over, gave one vague idea and
+went back to questions, and built problems on garbled speech-to-text ("followers mein kami", "purity ki
+jaanch"). The speech-to-text script retry is fixed elsewhere (`room_speech.hear`, not touched here).
+
+### 7.1 Why it happened (read in the code)
+
+* `voice.asks_for_solution` was a short regex ("solution", "can you build"): "kaun sa system banaun",
+  "features batao", "which system should I build" did not match, so the owner's request was treated as
+  more intake and pi kept asking.
+* The idea path gave ONE idea per request and capped a whole call at 2 ideas (`IDEA_CAP`); the spec's
+  cap is 2 per problem, up to 8 per business (Book 5, decision 5).
+* The ideas were checked only against G1 and G2 (`idea_filter.failures(text, owner)` with no context),
+  not G7 (repeats and rejected ideas) or G8 (on the owner's problem map).
+* "Never ask what they told you" was only a prompt sentence plus `asks_known` (word overlap with the
+  conversation) and `_repeats` (exact text): a paraphrase, another language, or a slot filled three turns
+  earlier got through, and nothing limited "did I understand?".
+* The model's `learned` note went into the call's facts without any check against the owner's words.
+
+### 7.2 What was built (branch `pi/intelligence`, all behind `response_rules.brain.meeting_room_smart`, default off)
+
+* `pi_meetings/room_ledger.py` (pure): a ledger of slots (business, place, team, channels, pain,
+  frequency, cost, tried, goal) filled from the owner's own words (English, Roman Urdu, Urdu script) and
+  from what pi noted; the questions pi asked; `blocks(reply)` returns `repeat_question`,
+  `asked_before:<slot>`, `slot_known:<slot>` or `confirm_cap` (one "did I understand?" per four pi turns);
+  `low_confidence(text)` (script nobody here writes, a word repeated); `fact_grounded(fact, sources)`
+  (figures must appear in the owner's words; plain English facts also need most content words; Roman
+  Urdu and Urdu sources are compared by figures only); `asks_solution(text)` (the chat's own
+  detectors `solution_ask.asked_for_ideas/asked_howto/asked_which_app` plus room phrasings);
+  `allowance()` (2 ideas per problem raised, at most 8 per call).
+* `voice.reply_to(ledger=, unclear=)`: a solution request is answered with up to 2 ideas from one
+  structured call (`IdeaSet`), each through the spoken rules, the reply linter and the idea filter with a
+  context built from this call (given, rejected, problems raised as map nodes, team size as resources),
+  duplicates between the two dropped, none left means the fixed honest line. A blocked question gets one
+  model retry that names what is known and what is still unknown; if it is blocked again the statement is
+  kept and pi asks ONE fixed question about the first unknown slot it has not asked, then "anything else"
+  once, then nothing. An unclear owner line is never built on: the model is told to ask for it again and
+  its `learned` is dropped.
+* `room_speech`: the ledger lives in the call session; an owner line fills it first (garbled fills
+  nothing); the model's `learned` is dropped when it is not grounded; ideas count per idea.
+* Flag plumbing: `meeting_room_smart` in `pi/policy.py`, `Orders.smart`, `Settings.smart`.
+* Tests: `tests/unit/test_pi_room_ledger.py` (33) and `tests/unit/test_pi_room_golden.py` (17 scenarios:
+  the production room, confirmation cap and a row that fails without the guard, solution request in
+  English and in Roman Urdu with Urdu-script ideas, idea cap and the 8 ceiling, garbled line, price ask,
+  card number, "are you human", price objection, silence, Urdu script intake, flag off unchanged).
+
+### 7.3 Spec constraints checked and kept
+
+* Free ideas only when the owner asks, what and why, never how-to, never a promised result, through the
+  filter; no price, no card or ID, one question and it is last, AI disclosure first: all still enforced by
+  `voice.allowed`, `constitution.lint` and the idea filter, and asserted by every golden scenario.
+* NOT built, needs the owner (see section 8): the box offer in the room. In chat it is made once under
+  R1-R3 or B1-B7 and an explicit "yes" goes through `decisions.py` with a reviewer; the room has no
+  problem records, no S5 state and no yes gate, so building an offer here would bypass those gates. The
+  room keeps its existing honest closing line (a person from the team goes through the options).
+
+### 7.4 Modern techniques: what is in, what is not
+
+* In: structured output with schema validation (`IdeaSet`, existing `ModelReply`); a best-of-N step that
+  is checked by code, not by another model (ask for two ideas, keep each that passes every filter);
+  a reflect step that is code-triggered (`ledger.blocks` sends one corrective note and re-asks).
+* Not built (no live measurement possible here): routing idea turns to a stronger alias (the AI alias
+  registry has `fast`); a model-based claim verifier for restated problems; embedding-based paraphrase
+  detection (the slot classifier is regex plus `pi.slots.same_question`).
+
+### 7.5 Real-model run (not done; estimate only)
+
+17 golden scenarios, about 5 owner turns each, 2 to 3 model calls per turn (reply, correction, ideas)
+is roughly 250 calls on the `fast` alias; with a stronger judge reading each transcript (17 calls of
+about 3k tokens) the whole run is likely cents to one or two dollars at mini-class prices and a few
+dollars with a frontier judge. These are estimates, not measurements. Ask the owner first (balance
+auto-reload); the useful output is: repeated-question rate, "did I understand" per call, turns from the
+solution request to the first idea (target: the same turn), share of ideas the filter drops.
+
+### 7.6 Unverified live
+
+Slot detection on real Urdu speech; whether `idea_filter` G8 (relevance on the problems raised) drops
+too many room ideas (then pi says the fixed line, the old behaviour); whether the model writes ideas in
+Urdu script when the owner mixes languages; the `asked_before` rule (never the same slot twice) may leave
+pi silent when an answer was garbled and only the "ask again" note remains; grounding compares figures
+and English words only.
+
+## 8. Questions for the owner (round 2)
+
+1. Room offer: may pi, after giving its ideas, say once that a person from the team can prepare them as a
+   written proposal, and treat a clear "yes" as a request to the team (no box, no price)? That is lighter
+   than the chat's box offer and needs your decision because the spec ties the offer to R1-R3/B1-B7.
+2. May `meeting_room_smart` be switched on for the Workzap workspace for one test room, after this
+   branch is merged and deployed?
+3. Is "never the same slot question twice in a call" too strict when the owner's answer was garbled? The
+   alternative is one repeat after an unclear line.
+4. Ideas per problem: the room counts a problem by the pain lines the owner said (up to 8 kept). Is that
+   close enough to the chat's problem records, or should the room create records (needs a migration-free
+   store first)?

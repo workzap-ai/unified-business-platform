@@ -28,6 +28,7 @@ from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import (
     agent_voices,
     meeting_memory,
+    room_ledger,
     room_noise,
     room_recall,
     room_turns,
@@ -146,6 +147,9 @@ class Settings:
     intake: bool = False
     language: str = ""
     voice: str = "marin"
+    # the call's ledger of what is known and asked, the repeat and grounding guards and the
+    # room's solution requests (workspace flag meeting_room_smart; off by default)
+    smart: bool = False
 
 
 @dataclass
@@ -187,6 +191,7 @@ class Session:
     persona: str = ""  # the meeting's agent: focus and tone, below the rules (agents.py)
     last_nod_at: float | None = None
     history: list[voice.Said] = field(default_factory=list)
+    ledger: room_ledger.Ledger = field(default_factory=room_ledger.Ledger)
     # the last words of a person pi did not answer yet, with when they were said
     carry: dict[str, tuple[str, float]] = field(default_factory=dict)
 
@@ -676,6 +681,10 @@ class RoomSpeech:
                     quick = len(heard.split()) >= FILLER_WORDS and not self.speaker_active(
                         turn.speaker_id
                     )
+                    smart = state.settings.smart
+                    if smart:
+                        state.ledger.observe_owner(heard)  # a garbled line fills nothing
+                    unclear = smart and room_ledger.low_confidence(heard)
                     self._thinking = True
                     await self._phase("thinking")
                     thinking = asyncio.create_task(
@@ -698,6 +707,8 @@ class RoomSpeech:
                             learned=state.facts,
                             on_screen=self.on_screen() if self.on_screen else "",
                             sight_on=self.can_see_screen,
+                            ledger=state.ledger if smart else None,
+                            unclear=unclear,
                         )
                     )
                     if quick:
@@ -721,10 +732,16 @@ class RoomSpeech:
                     if state.wants_solution and (reply.idea or line == voice.solution_line(lang)):
                         state.wants_solution = False  # answered
                     if reply.idea:
-                        state.ideas += 1
+                        state.ideas += max(1, reply.idea_count)
                         state.idea_log.append(reply.text[:160])
                         del state.idea_log[:-8]
                         state.idea_pending = True
+                    if smart:
+                        owners = " ".join([h.text for h in state.history if not h.pi] + [heard])
+                        if unclear or not room_ledger.fact_grounded(reply.learned, owners):
+                            reply.learned = reply.replaces = ""  # not traceable: not kept
+                        state.ledger.observe_fact(reply.learned)
+                        state.ledger.record_reply(reply.text)
                     room_recall.merge_fact(state.facts, reply.learned, reply.replaces)
                     state.since_recap += 1
                     state.since_summary += 1
