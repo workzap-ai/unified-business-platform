@@ -160,8 +160,19 @@ class TurnCutter:
     def forget(self, speaker_id: str) -> None:
         self._people.pop(speaker_id, None)
 
-    def feed(self, speaker_id: str, frame: bytes, at: float) -> list[Turn]:
-        """One frame (16-bit mono PCM at the cutter's rate) from one person, at time `at`."""
+    def feed(
+        self,
+        speaker_id: str,
+        frame: bytes,
+        at: float,
+        *,
+        echo: bool = False,
+        voiced: bool | None = None,
+    ) -> list[Turn]:
+        """One frame (16-bit mono PCM at the cutter's rate) from one person, at time `at`.
+        `echo`: the caller says this frame is pi's own voice coming back: it counts as quiet and
+        is not learned as the room's noise. `voiced`: a neural detector's verdict (room_nvad.py);
+        False makes a loud frame count as quiet, None means there is no verdict."""
         if not speaker_id or len(frame) < 2:
             return []
         seconds = (len(frame) // 2) / self.sample_rate
@@ -169,10 +180,10 @@ class TurnCutter:
         person.last_at = at
         level = rms(frame)
         person.peak = max(person.peak, level)
-        loud = level >= self._threshold(person)
+        loud = level >= self._threshold(person) and not echo and voiced is not False
         if person.speaking or loud:
             person.turn_peak = max(person.turn_peak, level)
-        if not loud and not person.speaking and level < LEARN_CEIL:
+        if not loud and not echo and not person.speaking and level < LEARN_CEIL:
             self._learn(person, level, seconds)
         out: list[Turn] = []
         if not person.speaking:

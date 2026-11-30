@@ -277,6 +277,7 @@ class RoomSpeech:
         on_screen: Callable[[], str] | None = None,
         on_say: Callable[[str], Awaitable[None]] | None = None,
         on_phase: Callable[[str], Awaitable[None]] | None = None,
+        on_output: Callable[[bytes, int], None] | None = None,
     ) -> None:
         self.manager = manager
         self.scope = scope
@@ -297,6 +298,9 @@ class RoomSpeech:
         # 'thinking' (it is working out an answer) or 'speaking'
         self.on_say = on_say
         self.on_phase = on_phase
+        # told every piece of pi's voice sent to the room (16-bit mono PCM and its rate): the echo
+        # reference of room_echo.py learns what pi's own voice looks like from it
+        self.on_output = on_output
         self.phase = "listening"
         self._thinking = False
         # is THIS person talking again? (set by the room; by default: anyone talking)
@@ -919,6 +923,8 @@ class RoomSpeech:
                     await self.out.flush()
                     return False, spoke
                 await self.out.write(pcm[i : i + piece], TTS_RATE * 2)
+                if self.on_output is not None:
+                    self.on_output(pcm[i : i + piece], TTS_RATE * 2)
                 spoke = True
                 if not filler:
                     room_latency.mark("audio_out")
