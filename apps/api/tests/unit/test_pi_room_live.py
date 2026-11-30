@@ -129,6 +129,24 @@ async def test_a_heard_line_is_shown_at_once_and_its_translation_follows() -> No
     assert feed.live["lines"][1]["role"] == "pi" and feed.live["lines"][1]["tr_lang"] == "ur"
 
 
+async def test_an_urdu_script_line_also_gets_its_roman_urdu_spelling() -> None:
+    rec = Recorder()
+    asked = []
+
+    async def translate(text, target):
+        asked.append(target)
+        return "meri dukan Karachi mein hai" if target == "roman" else "My shop is in Karachi"
+
+    feed = feed_with(rec, translate=translate)
+    await feed.heard("g_1", "میری دکان کراچی میں ہے")
+    await feed.heard("g_1", "mujhe online order system chahiye")  # already English letters
+    await feed.settle()
+    first, second = feed.live["lines"][0], feed.live["lines"][1]
+    assert first["ro"] == "meri dukan Karachi mein hai" and first["tr"].startswith("My shop")
+    assert "ro" not in second and "roman" not in asked[2:]
+    assert asked.count("roman") == 1
+
+
 async def test_a_failing_translation_or_save_never_stops_the_call() -> None:
     rec = Recorder()
 

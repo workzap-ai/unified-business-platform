@@ -117,10 +117,11 @@ function Who({ line }: { line: LiveLine }) {
   );
 }
 
-/** The words as they were said. Urdu script is shown as written: turning it into Roman letters
- *  guesses the vowels and made pi's own line unreadable ("alasalam likama, mein pi hona"). */
+/** The words as they were said, in English letters (Roman Urdu) when the agent wrote that
+ *  spelling, else as said. The old browser-side conversion guessed the vowels and made pi's own
+ *  line unreadable ("alasalam likama, mein pi hona"), so it is not used. */
 function Original({ line }: { line: LiveLine }) {
-  return <>{line.text}</>;
+  return <>{line.ro || line.text}</>;
 }
 
 /** Captions with translation. Shows `fallback` (the video service's captions) until the agent

@@ -73,6 +73,8 @@ export const liveLineSchema = z.object({
   lang: z.string().catch(""),
   tr: z.string().optional(),
   tr_lang: z.string().optional(),
+  /** Urdu-script text written in English letters (Roman Urdu), when the agent made it. */
+  ro: z.string().optional(),
 });
 export type LiveLine = z.infer<typeof liveLineSchema>;
 export const liveTipSchema = z.object({
