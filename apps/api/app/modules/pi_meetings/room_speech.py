@@ -18,7 +18,7 @@ import re
 import time
 import wave
 from array import array
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -123,6 +123,29 @@ def wrong_script(text: str) -> bool:
     if not letters:
         return False
     return len(_FOREIGN.findall(text)) / len(letters) > 0.3
+
+
+SENTENCE_END = re.compile(r"(?<=[.!?؟۔])\s+")
+MIN_CHUNK_CHARS = 24  # a shorter piece is joined to the next: tiny audio clips sound choppy
+MAX_CHUNKS = 4  # the rest goes in the last one: a handful of calls at once, not a dozen
+
+
+def split_sentences(text: str) -> list[str]:
+    """The sentences of a reply that is about to be spoken, for making their audio at once. Short
+    ones are joined to the next. A reply with one sentence stays whole (the same call as before)."""
+    chunks: list[str] = []
+    carry = ""
+    for sentence in SENTENCE_END.split(text.strip()):
+        carry = f"{carry} {sentence}".strip()
+        if len(carry) >= MIN_CHUNK_CHARS and len(chunks) < MAX_CHUNKS - 1:
+            chunks.append(carry)
+            carry = ""
+    if carry:
+        if chunks and len(carry) < MIN_CHUNK_CHARS:
+            chunks[-1] = f"{chunks[-1]} {carry}"
+        else:
+            chunks.append(carry)
+    return chunks or [text]
 
 
 SPEECH_CACHE_MAX = 32  # fixed lines (the introduction) are kept as audio so they start at once
@@ -803,6 +826,75 @@ class RoomSpeech:
         except Exception:  # noqa: BLE001
             logger.warning("room_state_not_saved")
 
+    async def _audio_for(self, text: str, style: str) -> bytes | None:
+        """The audio (raw 24 kHz mono) of one piece of already-checked text; None when it could not
+        be made. Short fixed lines are kept, so the opening starts at once."""
+        key = (text, self.session.settings.voice, style)
+        audio = _SPEECH_CACHE.get(key)
+        if audio is not None:
+            return audio
+        try:
+            speech = await self.manager.synthesize(
+                self.scope,
+                text,
+                voice=self.session.settings.voice,
+                audio_format="pcm",
+                instructions=style,
+            )
+        except (GatewayUnavailable, ValueError):
+            logger.warning("room_speech_tts_unavailable")
+            return None
+        made: bytes = speech.audio
+        if len(text) <= 220:  # fixed lines repeat across calls; long replies do not
+            if len(_SPEECH_CACHE) >= SPEECH_CACHE_MAX:
+                _SPEECH_CACHE.pop(next(iter(_SPEECH_CACHE)))
+            _SPEECH_CACHE[key] = made
+        return made
+
+    async def _play(
+        self, made: Sequence["asyncio.Future[bytes | None]"], first: bytes, filler: bool
+    ) -> tuple[bool, bool]:
+        """Play the audio of each part in order, a piece at a time. Returns (finished, spoke):
+        finished when every part went out, spoke when anything did. A cut, a mute or someone
+        talking stops it at the next piece; a part that could not be made ends it there."""
+        piece = int(TTS_RATE * 2 * PIECE_S) * 2  # bytes
+        spoke = False
+        loop = asyncio.get_running_loop()
+        began = loop.time()
+        n = 0
+        for index, task in enumerate(made):
+            if index == 0:
+                audio: bytes | None = first
+            else:
+                if not task.done():
+                    # the next sentence is not ready: the clock for pacing starts again from here
+                    audio = await task
+                    began = loop.time() - n * PIECE_S
+                else:
+                    audio = task.result()
+                if audio is None:
+                    return False, spoke
+            assert audio is not None
+            pcm = resample(audio, TTS_RATE, TTS_RATE * 2)
+            for i in range(0, len(pcm), piece):
+                # re-checked before every piece, the first included: synthesis takes seconds, and
+                # someone may have started talking meanwhile
+                if self._cut.is_set() or self.someone_speaking() or await self._muted():
+                    await self.out.flush()
+                    return False, spoke
+                await self.out.write(pcm[i : i + piece], TTS_RATE * 2)
+                spoke = True
+                if not filler:
+                    room_latency.mark("audio_out")
+                n += 1
+                if self.pace:  # stay only PACE_LEAD_S ahead of what is being heard
+                    ahead = began + n * PIECE_S - PACE_LEAD_S - loop.time()
+                    if ahead > 0:
+                        await asyncio.sleep(ahead)
+        if self.pace:
+            await asyncio.sleep(PACE_LEAD_S)  # the last of it is still playing
+        return True, spoke
+
     async def _say(self, line: str, *, filler: bool = False) -> str:
         """Speak one line. 'complete' when every piece went out, 'cut' when it was stopped part of
         the way (by a mute or a person talking), 'none' when nothing was said. A filler (a short
@@ -816,71 +908,46 @@ class RoomSpeech:
             style += " " + who  # sounds like its own person
         if self.session.slow and not filler:
             style += " Speak noticeably slower and clearer than usual, with longer pauses."
-        key = (line, self.session.settings.voice, style)
-        audio = _SPEECH_CACHE.get(key)
-        if audio is None:
-            try:
-                speech = await self.manager.synthesize(
-                    self.scope,
-                    line,
-                    voice=self.session.settings.voice,
-                    audio_format="pcm",
-                    instructions=style,
-                )
-            except (GatewayUnavailable, ValueError):
-                logger.warning("room_speech_tts_unavailable")
-                return "none"
-            audio = speech.audio
-            if len(line) <= 220:  # fixed lines repeat across calls; long replies do not
-                if len(_SPEECH_CACHE) >= SPEECH_CACHE_MAX:
-                    _SPEECH_CACHE.pop(next(iter(_SPEECH_CACHE)))
-                _SPEECH_CACHE[key] = audio
-        if not filler:
-            room_latency.mark("tts_ready")
-        pcm = resample(audio, TTS_RATE, TTS_RATE * 2)
-        piece = int(TTS_RATE * 2 * PIECE_S) * 2  # bytes
-        self._cut.clear()
-        waited = 0.0
-        while self.someone_speaking() and waited < START_WAIT_S and not self._cut.is_set():
-            await asyncio.sleep(0.1)
-            waited += 0.1
-        await self._out_lock.acquire()
-        self.speaking = True
-        self._began = time.monotonic()
-        await self._phase("speaking")
-        if self.on_say is not None and not filler:
-            try:
-                await self.on_say(line)  # the subtitle appears as pi starts to speak
-            except Exception:  # noqa: BLE001
-                logger.warning("room_say_not_shown")
+        # one piece of audio for the whole line, or (with the stream upgrade, off by default) one
+        # per sentence, all being made at once: the first is played while the others are made.
+        # The text was gated whole BEFORE this point; only the audio is made sentence by sentence.
+        stream = "stream" in self.session.settings.fast and not filler
+        parts = split_sentences(line) if stream else [line]
+        made = [asyncio.ensure_future(self._audio_for(part, style)) for part in parts]
         spoke = False
         finished = False
         try:
-            loop = asyncio.get_running_loop()
-            began = loop.time()
-            for n, i in enumerate(range(0, len(pcm), piece)):
-                # re-checked before every piece, the first included: synthesis takes seconds, and
-                # someone may have started talking meanwhile
-                if self._cut.is_set() or self.someone_speaking() or await self._muted():
-                    await self.out.flush()
-                    break
-                await self.out.write(pcm[i : i + piece], TTS_RATE * 2)
-                spoke = True
-                if not filler:
-                    room_latency.mark("audio_out")
-                if self.pace:  # stay only PACE_LEAD_S ahead of what is being heard
-                    ahead = began + (n + 1) * PIECE_S - PACE_LEAD_S - loop.time()
-                    if ahead > 0:
-                        await asyncio.sleep(ahead)
-            else:
-                finished = True
-                if self.pace:
-                    await asyncio.sleep(PACE_LEAD_S)  # the last of it is still playing
+            audio = await made[0]
+            if audio is None:
+                return "none"
+            if not filler:
+                room_latency.mark("tts_ready")
+                room_latency.count("sentences", len(parts))
+            self._cut.clear()
+            waited = 0.0
+            while self.someone_speaking() and waited < START_WAIT_S and not self._cut.is_set():
+                await asyncio.sleep(0.1)
+                waited += 0.1
+            await self._out_lock.acquire()
+            self.speaking = True
+            self._began = time.monotonic()
+            await self._phase("speaking")
+            if self.on_say is not None and not filler:
+                try:
+                    await self.on_say(line)  # the subtitle appears as pi starts to speak
+                except Exception:  # noqa: BLE001
+                    logger.warning("room_say_not_shown")
+            try:
+                finished, spoke = await self._play(made, audio, filler)
+            finally:
+                self.speaking = False
+                self._out_lock.release()
+                # a filler sound while the answer is still being worked out goes back to 'thinking'
+                await self._phase("thinking" if self._thinking else "listening")
         finally:
-            self.speaking = False
-            self._out_lock.release()
-            # a filler sound while the answer is still being worked out goes back to 'thinking'
-            await self._phase("thinking" if self._thinking else "listening")
+            for task in made:
+                if not task.done():
+                    task.cancel()
         if spoke and filler:
             return "none"
         if spoke:
