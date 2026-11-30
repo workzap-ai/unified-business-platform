@@ -77,6 +77,36 @@ async def test_pi_looks_when_due_and_changed_and_keeps_a_note() -> None:
     assert s.current() == ""  # an old note is no longer what is on the screen
 
 
+async def test_asked_what_it_sees_pi_looks_at_the_next_frame_at_once() -> None:
+    """Owner 2026-11-30: pi should look faster when asked, not wait for its next turn."""
+    s, vision, clock, _ = sight("A Google search page about employee tracking.")
+    s.begin()
+    await s.look(i420(100), W, H)
+    assert vision.calls == 1
+    clock.t += room_sight.STALE_S + 1  # the note went stale, the screen did not change
+    s.ask()
+    assert await s.look(i420(100), W, H) != "" and vision.calls == 2  # same picture, looked anyway
+    clock.t += 1
+    assert await s.look(i420(100), W, H) == "" and vision.calls == 2  # the ask is used up
+    s.end()
+    s.ask()  # nothing shared: an ask does nothing
+    assert not s._asked
+
+
+async def test_a_screen_question_waits_briefly_for_a_fresh_look() -> None:
+    from test_pi_room_speech import build, turn
+
+    speech, manager, _, session = build(Manager(heard="pi can you see my screen"))
+    seen = {"note": ""}
+    speech.can_see_screen = True
+    speech.screen = lambda: (True, seen["note"])
+    speech.look_now = lambda: seen.update(note="a Google search page about employee tracking")
+    await speech.on_turn(turn())  # the disclosure
+    session.last_spoke_at = None
+    await speech.on_turn(turn())
+    assert "employee tracking" in manager.tts[-1][0]
+
+
 async def test_a_private_screen_leaves_no_note_and_clears_the_old_one() -> None:
     s, vision, clock, notes = sight("A spreadsheet of customer orders.")
     await s.look(i420(100), W, H)

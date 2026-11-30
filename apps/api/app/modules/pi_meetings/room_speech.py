@@ -57,6 +57,7 @@ STT_VOCAB = ""
 STT_MIN_PEAK = 650
 STT_HINT_ECHOES = frozenset({"workzap pi", "pi workzap"})
 STT_PURPOSE = "meeting_room_stt"
+SCREEN_WAIT_S = 5.0  # asked what it sees with nothing known yet, pi waits this long for a look
 _PROMPT_WORDS = frozenset(re.findall(r"[a-z]+", f"{STT_HINT} {STT_PLACES} {STT_VOCAB}".lower()))
 STT_RATE = 16000  # a turn is sent to speech to text at this rate
 TTS_RATE = 24000  # the rate of raw speech from the text to speech service
@@ -326,6 +327,10 @@ class RoomSpeech:
         # (a screen is shared, one sentence about it). Set by the room agent.
         self.can_see_screen = False
         self.screen: Callable[[], tuple[bool, str]] = lambda: (False, "")
+        # asks the sight to look at the next frame now (set by the room agent when pi can look)
+        self.look_now: Callable[[], None] | None = None
+        # what pi learned about the public site or product on the shared screen (set by the agent)
+        self.screen_about: Callable[[], str] = lambda: ""
         self._cut = asyncio.Event()
         self.speaking = False
         self._pre: dict[str, tuple[bytes, asyncio.Task[str]]] = {}  # early readings by speaker
@@ -507,6 +512,23 @@ class RoomSpeech:
                 _SPEECH_CACHE.pop(next(iter(_SPEECH_CACHE)))
             _SPEECH_CACHE[key] = audio
         return audio
+
+    async def _fresh_screen(self) -> tuple[bool, str]:
+        """What the shared screen shows, after asking the sight for a look now when nothing is
+        known yet: waits up to SCREEN_WAIT_S for it (found live: pi answered from a 20-second-old
+        cycle, or only 'give me a few seconds')."""
+        sharing, note = self.screen()
+        if not sharing or note or self.look_now is None:
+            return sharing, note
+        self.look_now()
+        waited = 0.0
+        while waited < SCREEN_WAIT_S:
+            await asyncio.sleep(0.25)
+            waited += 0.25
+            sharing, note = self.screen()
+            if note or not sharing:
+                break
+        return sharing, note
 
     async def _muted(self) -> bool:
         if self.session.muted:
@@ -752,7 +774,7 @@ class RoomSpeech:
                 ) is not None:
                     line = ctrl.line  # asked to repeat, to confirm it is heard, to slow down
                     if ctrl.kind == "screen" and self.can_see_screen:
-                        sharing, note = self.screen()
+                        sharing, note = await self._fresh_screen()
                         line = voice.screen_line(
                             state.language_pref
                             or voice.reply_language(state.history, heard, state.settings.language),
@@ -805,6 +827,7 @@ class RoomSpeech:
                             learned=state.facts,
                             on_screen=self.on_screen() if self.on_screen else "",
                             sight_on=self.can_see_screen,
+                            screen_about=self.screen_about(),
                             ledger=state.ledger if smart else None,
                             unclear=unclear,
                             lead=lead,

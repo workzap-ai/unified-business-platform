@@ -27,8 +27,11 @@ import httpx
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.manager import build_llm_manager
+from app.ai.types import Message
 from app.core.config import Settings, get_settings
 from app.core.database import create_engine
+from app.integrations.runtime import outbound_client
+from app.modules.pi import links
 from app.modules.pi_meetings import (
     agent_voices,
     roman_urdu,
@@ -42,8 +45,10 @@ from app.modules.pi_meetings import (
 from app.modules.pi_meetings import room_agent_claim as claims
 from app.modules.pi_meetings import room_agent_lines as lines
 from app.modules.pi_meetings import room_agent_memory as memory
+from app.modules.pi_meetings import room_screen_research as screen_research
 from app.modules.pi_meetings.room_agent import AGENT_USER, RoomRun
 from app.modules.pi_meetings.room_provider import CALL_TYPE, StreamProvider
+from app.modules.pi_meetings.room_screen_research import Research
 from app.modules.pi_meetings.room_sight import Beacon, Sight
 from app.modules.pi_meetings.room_speech import RoomSpeech, Session
 from app.modules.pi_meetings.room_speech import Settings as SpeechSettings
@@ -57,6 +62,34 @@ WATCH_EVERY = (
 )
 SEE_SCREEN_ENV = "PI_ROOM_SEE_SCREEN"  # "1" lets pi look at a shared screen; off by default
 SCREEN_NOTE = "[On screen] "
+SITE_NOTE = "[About what is on screen] "
+_background: set[asyncio.Task[None]] = set()  # research tasks kept alive until they finish
+
+
+def _research(settings: Settings, manager: Any, scope: Any) -> Research:
+    """Reads the home page of a public site seen on a shared screen (outbound client: private and
+    internal addresses refused) and has a fast model say what it is and its main features."""
+    outbound = outbound_client(settings, httpx.AsyncClient(timeout=10, follow_redirects=False))
+
+    async def fetch(url: str) -> dict[str, Any] | None:
+        return await asyncio.wait_for(links._page(outbound, url), 15)
+
+    async def summarise(site: str, text: str) -> str:
+        response = await manager.complete(
+            scope,
+            alias="fast",
+            purpose="pi_room_screen_research",
+            messages=[
+                Message.system(screen_research.SYSTEM),
+                Message.user(f"Home page of {site}:\n{text[:6000]}"),
+            ],
+            max_tokens=250,
+        )
+        return str(response.text or "")
+
+    return Research(fetch, summarise)
+
+
 MEMORY_EVERY = 12  # beats between reads of the customer's memory (about a minute)
 
 
@@ -194,8 +227,29 @@ async def run_room(
     async def on_screen_note(note: str) -> None:
         await on_line(voice.PI_LABEL, SCREEN_NOTE + note)
 
-    sight = Sight(manager, orders.scope, clock=time.monotonic, on_note=on_screen_note)
     http = httpx.AsyncClient()
+    research = _research(settings, manager, orders.scope)
+
+    async def on_screen_site(site: str) -> None:
+        """A public site or product is on the shared screen: pi reads up on it in the
+        background (the look loop never waits for it) and notes what it learned."""
+
+        async def learn() -> None:
+            about = await research.learn(site)
+            if about:
+                await on_line(voice.PI_LABEL, SITE_NOTE + f"{site}: {about}")
+
+        task = asyncio.create_task(learn())
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+
+    sight = Sight(
+        manager,
+        orders.scope,
+        clock=time.monotonic,
+        on_note=on_screen_note,
+        on_site=on_screen_site,
+    )
     provider = StreamProvider(http, settings.stream_api_key, secret.get_secret_value())
 
     async def send_state(state: str, agent: str, phase: str = "listening") -> None:
@@ -250,6 +304,8 @@ async def run_room(
     speech.pace = True  # real time: pi is 'speaking' for as long as it is heard
     speech.can_see_screen = see_screen
     speech.screen = lambda: (sight.sharing, sight.current())
+    speech.look_now = sight.ask
+    speech.screen_about = research.current
     run = RoomRun(speech, clock=time.monotonic)
     run.apply(orders)
     stop = asyncio.Event()
