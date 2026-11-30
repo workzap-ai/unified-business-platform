@@ -55,6 +55,7 @@ class Orders:
     # is a workspace flag, and the value kept so far lets a restarted agent carry on
     live: bool = False
     copilot: bool = False
+    smart: bool = False  # meeting_room_smart: the call ledger and guards (room_ledger.py)
     live_state: dict[str, Any] = field(default_factory=dict)
     # what pi shows as its video right now ({} or {"on": False} when nothing): room_present.py
     present: dict[str, Any] = field(default_factory=dict)
@@ -69,6 +70,12 @@ async def live_flags(session: Any, scope: WorkspaceScope) -> tuple[bool, bool]:
     turns them on, and both need the rooms and pi's speech to be on as well."""
     brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
     return (brain.get("meeting_room_live") is True, brain.get("meeting_room_copilot") is True)
+
+
+async def smart_on(session: Any, scope: WorkspaceScope) -> bool:
+    """pi keeps a ledger of what is known and asked in this workspace's rooms (off by default)."""
+    brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
+    return bool(brain.get("meeting_room_smart") is True)
 
 
 async def present_on(session: Any, scope: WorkspaceScope) -> bool:
@@ -145,6 +152,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
     resolved_key, _, persona = await agent_store.resolve(session, scope, agent_key)
     live_on, copilot_on = await live_flags(session, scope) if allowed else (False, False)
     presenting = allowed and await present_on(session, scope)
+    smart = allowed and await smart_on(session, scope)
     return Orders(
         room_id=room.id,
         meeting_id=room.meeting_id,
@@ -165,6 +173,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
         agent_key=resolved_key,
         live=live_on,
         copilot=copilot_on,
+        smart=smart,
         live_state=dict(room.live or {}),
         present=dict(room.present or {}) if presenting else {},
     )

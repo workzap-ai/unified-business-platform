@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict
 from app.modules.pi import constitution, memory_rank, shared_memory
 from app.modules.pi import language as pi_language
 from app.modules.pi.memory_ledger import redacted
-from app.modules.pi_meetings import meeting_memory, spoken_rules
+from app.modules.pi_meetings import meeting_memory, room_ledger, spoken_rules
 from app.modules.pi_meetings.insight_rules import PRICE
 from app.modules.pi_meetings.pilot import FORBIDDEN_ASK
 from app.shared.scope import WorkspaceScope
@@ -158,6 +158,7 @@ class Spoken:
     fallback: bool  # True when the model's reply was not allowed and the safe line was used
     done: bool = False
     idea: bool = False  # a free suggestion: it counts against IDEA_CAP
+    idea_count: int = 1  # how many free ideas this reply holds (each counts)
     learned: str = ""  # a new fact from what the person said, to remember for this call
     replaces: str = ""  # the earlier fact this one corrects (see ModelReply.replaces)
     why: str = ""  # when the safe line was used: which check the model's reply failed (for the log)
@@ -674,6 +675,8 @@ async def reply_to(
     ideas_log: Sequence[str] = (),
     rejected: Sequence[str] = (),
     summary: str = "",
+    ledger: room_ledger.Ledger | None = None,
+    unclear: bool = False,
 ) -> Spoken:
     """The next thing pi says after `heard`. Never raises for a model that is down: that is the
     safe line, so the conversation does not stop. The first turn is `opening()`, not this.
@@ -686,21 +689,42 @@ async def reply_to(
     ctx = context(history, heard)
     lang = prefer if prefer in ("en", "ur") else reply_language(history, heard, language)
     # the person asked for a solution in this turn or in a piece of speech that was joined to it
-    if wants_solution or asks_for_solution(heard):
-        if ideas_given < IDEA_CAP:
-            idea = await _idea(
-                manager,
-                scope,
-                history,
-                heard,
-                lang,
-                ctx,
-                given=ideas_log,
-                rejected=rejected,
-                summary=summary,
-            )
-            if idea:
-                return Spoken(idea, fallback=False, idea=True)
+    asked_fix = wants_solution or asks_for_solution(heard)
+    if ledger is not None:  # the room's R3 and the spec's caps: 2 per problem, 8 per call
+        asked_fix = asked_fix or room_ledger.asks_solution(heard)
+    cap = ledger.allowance() if ledger is not None else IDEA_CAP
+    if asked_fix:
+        if ideas_given < cap:
+            if ledger is not None:
+                found = await _ideas(
+                    manager,
+                    scope,
+                    history,
+                    heard,
+                    lang,
+                    ctx,
+                    ledger,
+                    given=ideas_log,
+                    rejected=rejected,
+                    summary=summary,
+                    count=min(2, cap - ideas_given),
+                )
+                if found:
+                    return Spoken(" ".join(found), fallback=False, idea=True, idea_count=len(found))
+            else:
+                idea = await _idea(
+                    manager,
+                    scope,
+                    history,
+                    heard,
+                    lang,
+                    ctx,
+                    given=ideas_log,
+                    rejected=rejected,
+                    summary=summary,
+                )
+                if idea:
+                    return Spoken(idea, fallback=False, idea=True)
         # over the cap, or no suggestion that passes every rule: a fixed, honest line, no question
         return Spoken(solution_line(lang), fallback=False)
     owner_lines = [h.text for h in history if not h.pi][-2:]
@@ -745,7 +769,18 @@ async def reply_to(
             "learned_this_call and the conversation, then ask exactly one question as the "
             "last sentence: whether you understood it right."
         )
-    if tired:
+    if ledger is not None:
+        if ledger.slots:
+            body["known_slots"] = ledger.known_summary()  # never ask what is here
+        if ledger.asked:
+            body["questions_already_asked"] = [q[:120] for q in ledger.asked[-6:]]
+    if unclear:
+        body["note"] = (
+            "The owner's last words are probably a speech-to-text mistake (odd letters or a word "
+            "repeated). Do not build on them and leave learned empty: ask them in a few words to "
+            "say it again."
+        )
+    elif tired:
         body["note"] = (
             "The person is tired of questions. Say sorry in a few words, say what you have "
             "understood so far, and ask nothing."
@@ -832,6 +867,35 @@ async def reply_to(
             and asks_known(value.reply, history, heard, learned)
         ):
             value = None  # still known: the safe line is better than asking it a third time
+    if (
+        ledger is not None
+        and isinstance(value, ModelReply)
+        and not value.done
+        and not recap
+        and not unclear
+        and ledger.blocks(value.reply)
+    ):
+        # a question pi may not ask again (the same one, a known slot, a second "did I understand?")
+        why_blocked = ledger.blocks(value.reply)
+        value = (
+            await ask(
+                f"You may not ask that ({why_blocked}). "
+                f"Known: {ledger.known_summary() or 'nothing'}. "
+                "Say the new thing you understood in a few words, or ask about: "
+                f"{', '.join(ledger.pending()[:2]) or 'nothing'}."
+            )
+            or value
+        )
+        if isinstance(value, ModelReply) and not value.done and ledger.blocks(value.reply):
+            statement = room_ledger.strip_question(value.reply)
+            line = " ".join(
+                part
+                for part in (statement, ledger.next_question("en" if lang == "en" else "ur"))
+                if part
+            )
+            if not line:
+                return Spoken("", fallback=False)  # nothing new to ask and nothing to say
+            value = ModelReply(reply=line, learned=value.learned, replaces=value.replaces)
     if isinstance(value, ModelReply):
         if (
             not value.done
@@ -943,6 +1007,100 @@ async def _idea(
     ):
         return ""
     return text
+
+
+class IdeaSet(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ideas: list[str] = []
+
+
+IDEAS_SYSTEM = IDEA_SYSTEM.replace(
+    "Give ONE helpful suggestion that helps them decide better",
+    "Give TWO helpful suggestions, each a clearly different direction, as the list `ideas`, "
+    "that help them decide better",
+)
+IDEAS_CHARS = 420  # two short ideas must still fit one spoken turn
+
+
+async def _ideas(
+    manager: Any,
+    scope: WorkspaceScope,
+    history: Sequence[Said],
+    heard: str,
+    lang: str,
+    ctx: dict[str, Any],
+    ledger: room_ledger.Ledger,
+    given: Sequence[str] = (),
+    rejected: Sequence[str] = (),
+    summary: str = "",
+    count: int = 2,
+) -> list[str]:
+    """Up to `count` free ideas, each one through the spoken rules, the reply linter and the idea
+    filter (G1 to G8, with this call's problems, what was given and what was turned down). An idea
+    that fails any of them is dropped, never softened; none left means the caller's fixed line."""
+    from app.ai.errors import GatewayUnavailable
+    from app.ai.types import Message
+    from app.modules.pi import idea_filter
+
+    owner = " ".join([*(h.text for h in history if not h.pi), heard])
+    body: dict[str, Any] = {
+        "reply_in": REPLY_IN.get(lang, "English"),
+        "conversation": [
+            {"who": "pi" if h.pi else "owner", "text": h.text[:LINE_CHARS]}
+            for h in history[-HISTORY_LINES:]
+        ],
+        "owner_just_said": heard[:HEARD_CHARS],
+        "problems_they_raised": ledger.pains[-6:],
+        "what_you_know": ledger.known_summary(),
+    }
+    if summary:
+        body["call_so_far"] = summary
+    if given:
+        body["already_suggested"] = [g[:160] for g in given[-6:]]
+    if rejected:
+        body["they_did_not_like"] = [g[:160] for g in rejected[-6:]]
+    try:
+        result = await manager.complete_structured(
+            scope,
+            IdeaSet,
+            alias="fast",
+            purpose=PURPOSE,
+            messages=[
+                Message.system(IDEAS_SYSTEM),
+                Message.user(json.dumps(body, ensure_ascii=False)),
+            ],
+            temperature=0.4,
+            max_tokens=320,
+        )
+    except GatewayUnavailable:
+        return []
+    value = result.value
+    if not isinstance(value, IdeaSet):
+        return []
+    idea_ctx = idea_filter.IdeaContext(
+        given=tuple(given),
+        rejected=tuple(rejected),
+        nodes=tuple(ledger.pains),
+        resources=ledger.slots.get("team", ""),
+    )
+    picked: list[str] = []
+    for raw in value.ideas[: count + 2]:
+        text = allowed(raw, ctx)
+        if (
+            not text
+            or "?" in text
+            or "؟" in text
+            or not in_reply_language(text, lang)
+            or idea_filter.failures(text, owner, idea_ctx)
+            or idea_filter.repeats(text, picked)
+            or len(" ".join([*picked, text])) > IDEAS_CHARS
+        ):
+            continue
+        picked.append(text)
+        if len(picked) >= count:
+            break
+    return picked
 
 
 # the owner turns down the suggestion pi just made (short answers only: "no", "that is old", ...)
