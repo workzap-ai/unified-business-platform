@@ -63,3 +63,35 @@ def pcm(signal: list[float]) -> bytes:
 def frames(data: bytes, ms: int = 10, rate: int = RATE) -> list[bytes]:
     size = int(rate * ms / 1000) * 2
     return [data[i : i + size] for i in range(0, len(data), size)]
+
+
+def vowelish(seconds: float, *, seed: int, rate: int = 16000, peak: float = 6000.0) -> list[float]:
+    """A voiced, vowel-like sound (a pulse train through three resonances) in syllables with pauses:
+    clearly not noise, with quiet gaps to measure a room's noise from. Not real speech."""
+    rng = random.Random(seed)
+    forms = ((700, 90), (1220, 110), (2600, 160))
+    out: list[float] = []
+    state = [[0.0, 0.0] for _ in forms]
+    while len(out) < int(seconds * rate):
+        f0 = rng.uniform(100, 180)
+        period = int(rate / f0)
+        syllable = int(rng.uniform(0.18, 0.35) * rate)
+        for i in range(syllable):
+            x = 1.0 if i % period == 0 else 0.0
+            total = 0.0
+            for k, (f, bw) in enumerate(forms):
+                r = math.exp(-math.pi * bw / rate)
+                y = x + 2 * r * math.cos(2 * math.pi * f / rate) * state[k][0] - r * r * state[k][1]
+                state[k][1], state[k][0] = state[k][0], y
+                total += y
+            out.append(total * math.sin(math.pi * i / syllable) ** 1.2)
+        out.extend([0.0] * int(rng.uniform(0.1, 0.4) * rate))
+    top = max(abs(v) for v in out) or 1.0
+    return [v / top * peak for v in out[: int(seconds * rate)]]
+
+
+def sdr(clean: list[float], other: list[float]) -> float:
+    """Signal-to-distortion ratio of `other` against `clean`, in dB (higher is closer)."""
+    signal = sum(v * v for v in clean)
+    error = sum((a - b) ** 2 for a, b in zip(clean, other, strict=False))
+    return 10 * math.log10(max(signal, 1e-9) / max(error, 1e-9))

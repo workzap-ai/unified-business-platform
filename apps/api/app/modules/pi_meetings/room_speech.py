@@ -28,6 +28,7 @@ from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import (
     agent_voices,
     meeting_memory,
+    room_denoise,
     room_latency,
     room_ledger,
     room_noise,
@@ -544,7 +545,10 @@ class RoomSpeech:
     async def _hear_now(self, turn: Turn) -> str:
         if 0 < turn.peak < STT_MIN_PEAK:
             return ""
-        audio = wav(resample(turn.pcm, turn.sample_rate, STT_RATE), STT_RATE)
+        pcm = resample(turn.pcm, turn.sample_rate, STT_RATE)
+        if "denoise" in self.session.settings.fast:
+            pcm = room_denoise.clean(pcm, STT_RATE)  # steady background noise, measured in the turn
+        audio = wav(pcm, STT_RATE)
         language = self.session.settings.language or None
         text = ""
         # with no language set the model guesses per turn and wrote Urdu speech in Hindi
