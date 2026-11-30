@@ -28,6 +28,7 @@ from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import (
     agent_voices,
     meeting_memory,
+    room_latency,
     room_ledger,
     room_noise,
     room_recall,
@@ -150,6 +151,9 @@ class Settings:
     # the call's ledger of what is known and asked, the repeat and grounding guards and the
     # room's solution requests (workspace flag meeting_room_smart; off by default)
     smart: bool = False
+    # the voice upgrades the workspace turned on (room_agent_claim.VOICE_FLAGS short names):
+    # stream, echo, nvad, denoise. Empty means the code path of before, unchanged.
+    fast: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -510,9 +514,15 @@ class RoomSpeech:
     async def on_turn(self, turn: Turn) -> str:
         """Handle a finished turn. Returns what happened: the reason pi stayed silent, or
         'disclosed' or 'spoke'. Whatever happens, pi is not left showing 'thinking'."""
+        marks = room_latency.start()
+        reason = "error"
         try:
-            return await self._on_turn(turn)
+            reason = await self._on_turn(turn)
+            return reason
         finally:
+            room_latency.finish()
+            if "stt_done" in marks.at:  # a turn that was read: one line of numbers, never words
+                logger.info(room_latency.line(marks, reason))
             self._thinking = False
             if not self.speaking:
                 await self._phase("listening")
@@ -543,6 +553,7 @@ class RoomSpeech:
 
     async def _on_turn(self, turn: Turn) -> str:
         text = await self.hear(turn)
+        room_latency.mark("stt_done")
         if not text and await self._repair(turn):
             return "repaired"
         if not text or room_noise.is_invented(text):  # nobody said it: not heard, not kept
@@ -718,6 +729,7 @@ class RoomSpeech:
                         if not done:
                             await self._say(voice.filler(lang, state.spoken), filler=True)
                     reply = await thinking
+                    room_latency.mark("reply_ready")
                     self._thinking = False
                     logger.info(
                         "room_reply lang=%s fallback=%s why=%s idea=%s recap=%s chars=%d",
@@ -797,6 +809,8 @@ class RoomSpeech:
         human sound) is not a turn: it is not counted, not kept in the history or the transcript."""
         if not line or await self._muted():
             return "none"
+        if not filler:
+            room_latency.mark("reply_ready")  # a fixed line (the opening) has no model step
         style = STYLE_SOFT if filler else STYLE_UR if ARABIC_SCRIPT.search(line) else STYLE_EN
         if not filler and (who := agent_voices.character_for(self.session.agent_key)):
             style += " " + who  # sounds like its own person
@@ -821,6 +835,8 @@ class RoomSpeech:
                 if len(_SPEECH_CACHE) >= SPEECH_CACHE_MAX:
                     _SPEECH_CACHE.pop(next(iter(_SPEECH_CACHE)))
                 _SPEECH_CACHE[key] = audio
+        if not filler:
+            room_latency.mark("tts_ready")
         pcm = resample(audio, TTS_RATE, TTS_RATE * 2)
         piece = int(TTS_RATE * 2 * PIECE_S) * 2  # bytes
         self._cut.clear()
@@ -850,6 +866,8 @@ class RoomSpeech:
                     break
                 await self.out.write(pcm[i : i + piece], TTS_RATE * 2)
                 spoke = True
+                if not filler:
+                    room_latency.mark("audio_out")
                 if self.pace:  # stay only PACE_LEAD_S ahead of what is being heard
                     ahead = began + (n + 1) * PIECE_S - PACE_LEAD_S - loop.time()
                     if ahead > 0:

@@ -67,6 +67,10 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_present",
                 "meeting_room_record",
                 "meeting_room_smart",
+                "meeting_room_stream",
+                "meeting_room_echo",
+                "meeting_room_nvad",
+                "meeting_room_denoise",
                 "meeting_ground_figures",
             }
             ensure(isinstance(brain, dict) and set(brain) <= {*TUNABLES, *flags})
@@ -101,6 +105,13 @@ def validate_section(section: str, value: Any) -> None:
             ensure(
                 type(brain.get("meeting_room_smart", False)) is bool
             )  # call ledger, repeat and grounding guards, room solution requests
+            for fast_flag in (
+                "meeting_room_stream",  # sentence by sentence speech, the pause used to read ahead
+                "meeting_room_echo",  # pi's own voice in a customer's microphone is not a person
+                "meeting_room_nvad",  # a neural voice detector next to the loudness gate
+                "meeting_room_denoise",  # steady background noise removed before speech-to-text
+            ):
+                ensure(type(brain.get(fast_flag, False)) is bool)
             ensure(
                 type(brain.get("meeting_ground_figures", False)) is bool
             )  # meeting answers keep only figures the cited lines contain
