@@ -114,6 +114,27 @@ def test_intake_also_starts_with_the_disclosure() -> None:
     )
 
 
+def test_bhai_opening_a_lone_customers_turn_is_pi_not_a_person():
+    """Found live: 'pi, kya aap sun rahe hain' was written 'bahai, kya aap mujhe sun rahe hain'."""
+    from app.modules.pi_meetings.room_turns import decide
+
+    for text in (
+        "bahai, kya aap mujhe sun rahe hain?",
+        "hilo, bhai, kya mujhe sun raha he?",
+        "bhai kya aap sun rahe hain",
+        "بھائی، کیا آپ مجھے سن رہے ہیں؟",
+    ):
+        assert decide(say(text), BASE).action in ("speak", "disclose")
+    # with two customers (or from staff) bhai is a person, not pi
+    assert (
+        decide(say("bhai kya haal hai"), BASE.__class__(**{**BASE.__dict__, "customers": 2})).action
+        == "silent"
+    )
+    assert decide(say("bhai kya haal hai", "s_1"), BASE).action == "silent"
+    # not at the start of a sentence: an ordinary word
+    assert decide(say("mera bhai dukan chalata hai"), BASE).action == "silent"
+
+
 def test_the_name_is_found_when_speech_to_text_spells_it_differently():
     for spelled in (
         "Pie, can you hear me?",

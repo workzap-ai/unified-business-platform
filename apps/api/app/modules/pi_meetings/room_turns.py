@@ -98,6 +98,14 @@ SPELLED = re.compile(
 )
 # 'bye', 'buy' and 'pea' count only right after a greeting (found live: "Hello, pi" was written
 # "Hello, bye."); a bare "bye" or "ok bye" is a goodbye, not the name
+# Urdu speakers' "pi" is often heard as "bhai" (found live: "pi, kya aap sun rahe hain" came out as
+# "bhai, kya aap mujhe sun rahe hain"). It only counts when a customer, alone with pi, opens a turn
+# with it (or right after a greeting): with several customers "bhai" is a person, not pi.
+BHAI = re.compile(
+    r"^\s*(?:(?:hey|hi|hello|hilo|ok|okay|hallo)[\s,.!:-]+)?"
+    r"(?:bh?a+h?a*i+|bh?a+e+|بھائی|بھای|بائی)(?!\w)",
+    re.IGNORECASE,
+)
 
 
 def addressed(text: str) -> bool:
@@ -128,8 +136,10 @@ def decide(utterance: Utterance, state: RoomState) -> Decision:
         return _silent("cooldown")
     if asks_quiet(utterance.text):
         return _silent("asked_to_be_quiet")
-    named = addressed(utterance.text)
     from_staff = utterance.speaker_id.startswith("s_")
+    named = addressed(utterance.text) or (
+        not from_staff and state.customers == 1 and bool(BHAI.search(utterance.text))
+    )
     # pi asked a question a moment ago: even a one-word answer is an answer, not a murmur
     enough = (
         len(WORD.findall(utterance.text)) >= INTAKE_MIN_WORDS
