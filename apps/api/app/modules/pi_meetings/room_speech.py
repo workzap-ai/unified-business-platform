@@ -587,8 +587,11 @@ class RoomSpeech:
         if re.sub(r"[^a-z]+", " ", text.lower()).strip() in STT_HINT_ECHOES:
             return ""  # the model repeated the hint on a near-silent turn: nobody said it
         words = re.findall(r"[a-z]+", text.lower())
-        if 0 < len(words) <= 4 and set(words) <= _PROMPT_WORDS:
-            return ""  # only words that were in the prompt: it was written back, not said
+        # only words that were in the prompt: it was written back, not said (found live: the whole
+        # prompt, "Workzap, pi. Lahore, Karachi, Islamabad, ...", came back as a turn). A short
+        # turn is kept: "pi" alone, or "Lahore" as the answer to "which city?", is real speech
+        if len(words) >= 3 and set(words) <= _PROMPT_WORDS:
+            return ""
         return text
 
     async def on_turn(self, turn: Turn) -> str:

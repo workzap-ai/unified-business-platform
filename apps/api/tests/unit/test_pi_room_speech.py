@@ -405,6 +405,14 @@ async def test_repair_asks_once_to_repeat_only_after_the_disclosure_and_only_whe
 
 
 async def test_words_that_were_only_in_the_prompt_are_not_taken_as_said():
-    """Found live: a faint turn came back as the prompt's own words."""
-    speech, _, _, _ = build(Manager(heard="Lahore Karachi"))
-    assert await speech.hear(Turn("g_1", b"\x10\x00" * 48000, 48000, 0.0, 1.0)) == ""
+    """Found live: a faint turn came back as the prompt's own words, once the whole prompt."""
+    for heard in ("Lahore Karachi Islamabad", "Workzap, pi. Lahore, Karachi, Islamabad, Quetta."):
+        speech, _, _, _ = build(Manager(heard=heard))
+        assert await speech.hear(Turn("g_1", b"\x10\x00" * 48000, 48000, 0.0, 1.0)) == ""
+
+
+async def test_a_short_real_answer_made_of_prompt_words_is_kept():
+    """'Lahore' as the answer to 'which city?', or 'pi' alone, is real speech."""
+    for heard in ("Lahore", "pi", "Lahore Karachi"):
+        speech, _, _, _ = build(Manager(heard=heard))
+        assert await speech.hear(Turn("g_1", b"\x10\x00" * 48000, 48000, 0.0, 1.0)) == heard

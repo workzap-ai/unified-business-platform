@@ -16,6 +16,11 @@ from app.modules.pi_meetings import room_sight, voice
         "kya aap meri screen dekh sakte hain",
         "screen par kya hai",
         "کیا آپ میری سکرین دیکھ رہے ہیں",
+        # found live
+        "Kya dekh tab ko mujhe batao",
+        "kya aap ko dekh rahi hai?",
+        "meri screen share dekh pa rahe hain?",
+        "batao kya dikh raha hai",
     ],
 )
 def test_screen_questions_are_found(text) -> None:
@@ -37,6 +42,22 @@ def test_the_screen_line_says_what_is_seen_without_names_or_numbers() -> None:
     for per_language in voice.SCREEN_LINES.values():
         for text in per_language.values():
             assert "{note}" in text or voice.spoken_rules.broken(text) == ""
+
+
+def test_a_note_with_numbers_is_still_described_without_them() -> None:
+    """Found live: pi looked four times, every note had a number, and pi only said 'give me a
+    few seconds'. The numbers are taken out; the kind of thing shown is still said."""
+    line = voice.screen_line("en", True, "a Google search for ERP employee tracking, 10 results")
+    assert "employee tracking" in line and not any(c.isdigit() for c in line)
+    assert line.startswith("Yes, I can see your screen.")
+    # a note that is almost only numbers says nothing useful: pi says it is looking
+    assert voice.screen_line("en", True, "12 34 56") == voice.SCREEN_LINES["looking"]["en"]
+
+
+@pytest.mark.parametrize("text", ["mera bhai dekh raha hai dukaan", "kal main ne film dekhi"])
+def test_ordinary_talk_about_seeing_is_not_a_screen_question(text) -> None:
+    found = voice.control(text, [], "en")
+    assert found is None or found.kind != "screen"
 
 
 async def ask_screen(sees, state):

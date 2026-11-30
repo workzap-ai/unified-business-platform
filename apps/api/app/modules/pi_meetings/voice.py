@@ -83,7 +83,9 @@ letters are mispronounced. Answer in English when they speak English.
   again once, in a few words.
 - The body's on_screen (when present) says what kind of thing the person is showing on their
   shared screen. You may refer to it in general words ("I can see your orders sheet"); never read
-  out names, numbers or text from it, and never claim to see more than it says.
+  out names, numbers or text from it, and never claim to see more than it says. When they ask
+  what you see, your first sentence says it, in those general words; "yes, I can see it" alone
+  is not an answer (found live).
 - When the body says sight is on you CAN look at a shared screen (a short look every few seconds).
   Never say you cannot see screens. With no on_screen yet, say you are looking, or that they can
   share their screen and you will take a look.
@@ -469,7 +471,11 @@ def screen_line(lang: str, sharing: bool, note: str) -> str:
     what kind of thing is shown (one sentence, no names or numbers), that it is still looking, or
     that nothing is shared yet."""
     key = "en" if lang == "en" else "ur"
-    if note and not (PRICE.search(note) or any(c.isdigit() for c in note)):
+    # numbers are taken out, not the whole note: a screen note nearly always has one (found
+    # live: pi looked four times and still only said "give me a few seconds")
+    priced = bool(PRICE.search(note or ""))  # checked before the numbers go: a price needs one
+    note = " ".join(re.sub(r"[\d٠-٩۰-۹][\d٠-٩۰-۹.,:/%-]*", " ", note or "").split())
+    if note and len(note.split()) >= 3 and not priced:
         text = note.strip().rstrip(".!؟?۔") + ("." if key == "en" else "۔")
         line = SCREEN_LINES["see"][key].format(note=text)
         if not spoken_rules.broken(line):
@@ -480,7 +486,10 @@ def screen_line(lang: str, sharing: bool, note: str) -> str:
 SCREEN = re.compile(
     r"(can|could)\s+you\s+see\s+(my\s+)?(screen|this)|do\s+you\s+see\s+(my\s+)?screen|"
     r"what\s+(do|can)\s+you\s+see|what'?s\s+on\s+(my|the)\s+screen|"
-    r"screen\s+(par|pe)\s+kya|kya\s+(dikh|nazar)\s+(raha|rahi)|"
+    r"screen\s+(par|pe)\s+kya|kya\s+(dikh|nazar)\s+(raha|rahi|rahe)|"
+    # found live: "Kya dekh tab ko mujhe batao", "kya aap ko dekh rahi hai?"
+    r"kya\s+(aap\s+(ko\s+)?)?dekh\s*(rahe|raha|rahi|pa\s+rahe|sakte)|"
+    r"(batao|bataen|bataiye)\s+kya\s+(dikh|dekh|nazar)|kya\s+dekh\w*\s+\w+\s+(ko\s+)?(mujhe\s+)?batao|"
     r"(meri|mera)\s+screen|screen\s+(dekh|nazar)|(کیا\s+)?(آپ|تم)\s+(میری\s+)?سکرین|"
     r"क्या\s+(आप|तुम)\s+(मेरी\s+)?स्क्रीन",
     re.IGNORECASE,
