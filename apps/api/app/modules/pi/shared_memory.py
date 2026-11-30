@@ -52,7 +52,31 @@ def _fit(block: dict[str, Any], cap: int) -> dict[str, Any]:
     return out
 
 
-def _compact(records: list[dict[str, Any]], query: str = "") -> list[dict[str, Any]]:
+def _mark_replaced(out: list[dict[str, Any]]) -> None:
+    """When a stated fact (same source and kind, e.g. `staff`) appears with two different texts, the
+    older dated one is flagged `replaced` so a model reads the newer value as the current one and
+    does not blend the two. Only dated facts and corrections are compared; nothing is dropped."""
+    newest: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in out:
+        if r["source"] in ("facts", "corrections") and r.get("when"):
+            key = (r["source"], r["kind"])
+            if key not in newest or r["when"] > newest[key]["when"]:
+                newest[key] = r
+    for r in out:
+        key = (r["source"], r["kind"])
+        top = newest.get(key)
+        if (
+            top is not None
+            and r.get("when")
+            and r["when"] < top["when"]
+            and r["text"] != top["text"]
+        ):
+            r["replaced"] = True
+
+
+def _compact(
+    records: list[dict[str, Any]], query: str = "", v2: bool = False
+) -> list[dict[str, Any]]:
     """The records in the order a model should read them (most useful for `query` first), cut to
     MAX_RECORDS AFTER ranking so a relevant record far down the list is not lost."""
     out: list[dict[str, Any]] = []
@@ -69,18 +93,20 @@ def _compact(records: list[dict[str, Any]], query: str = "") -> list[dict[str, A
             if when:  # lets the model say "you told me on 3 March", and prefer the newer value
                 item["when"] = when
             out.append(item)
-    ranked = memory_rank.order([{**o, "at": o.get("when", "")} for o in out], query)
+    if v2:
+        _mark_replaced(out)
+    ranked = memory_rank.order([{**o, "at": o.get("when", "")} for o in out], query, loops=v2)
     return [{k: v for k, v in o.items() if k != "at"} for o in ranked[:MAX_RECORDS]]
 
 
 def from_context(
-    context: dict[str, Any] | None, cap: int = CAP_CHARS, query: str = ""
+    context: dict[str, Any] | None, cap: int = CAP_CHARS, query: str = "", v2: bool = False
 ) -> dict[str, Any]:
     """The block from the memory the chat turn already built (`context["memory"]`): no query to the
     database. `query` is what the owner just said; the records most useful for it come first, so
     the cap drops the least useful. Empty when there is no memory (new or erased customer)."""
     memory = (context or {}).get("memory") or {}
-    records = _compact(list(memory.get("known") or []), query)
+    records = _compact(list(memory.get("known") or []), query, v2)
     known = " ".join(str(memory.get("already_known") or "").split())[:400]
     done = " ".join(str(memory.get("implementation") or "").split())[:200]
     if not (records or known or done):
