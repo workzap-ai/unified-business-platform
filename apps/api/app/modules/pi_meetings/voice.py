@@ -21,7 +21,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.modules.pi import constitution, memory_rank, shared_memory
+from app.modules.pi import constitution, memory_rank, price_policy, shared_memory
 from app.modules.pi import language as pi_language
 from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import meeting_memory, room_ledger, spoken_rules
@@ -466,6 +466,30 @@ SCREEN_LINES = {
 }
 
 
+# words a screen note must not carry into speech once its digits are gone (rule-auditor,
+# 2026-11-30): "50 percent off" leaves "percent off", "fifty dollars" has no digit at all
+_MONEYISH = re.compile(
+    r"\b(?:percent|per\s*cent|off|sale|offer|invoice|bill|salary|salaries|balance|account)\b",
+    re.IGNORECASE,
+)
+# a possessive is how a person's name rides along in lower case ("ali's orders"); Urdu or Arabic
+# script in a note cannot be checked for names here, so it is not read out
+_POSSESSIVE = re.compile(r"\w['’]s\b")
+_ARABIC_SCRIPT = re.compile(r"[؀-ۿ]")
+
+
+def _unsayable(note: str) -> bool:
+    return bool(
+        price_policy.PRICE_TERM.search(note)
+        or price_policy.CURRENCY.search(note)
+        or price_policy.NUMBER_WORD.search(note)
+        or price_policy.MAGNITUDE.search(note)
+        or _MONEYISH.search(note)
+        or _POSSESSIVE.search(note)
+        or _ARABIC_SCRIPT.search(note)
+    )
+
+
 def screen_line(lang: str, sharing: bool, note: str) -> str:
     """What pi says when asked whether it can see the screen, when it can look at shared screens:
     what kind of thing is shown (one sentence, no names or numbers), that it is still looking, or
@@ -475,7 +499,7 @@ def screen_line(lang: str, sharing: bool, note: str) -> str:
     # live: pi looked four times and still only said "give me a few seconds")
     priced = bool(PRICE.search(note or ""))  # checked before the numbers go: a price needs one
     note = " ".join(re.sub(r"[\d٠-٩۰-۹][\d٠-٩۰-۹.,:/%-]*", " ", note or "").split())
-    if note and len(note.split()) >= 3 and not priced:
+    if note and len(note.split()) >= 3 and not priced and not _unsayable(note):
         text = note.strip().rstrip(".!؟?۔") + ("." if key == "en" else "۔")
         line = SCREEN_LINES["see"][key].format(note=text)
         if not spoken_rules.broken(line):

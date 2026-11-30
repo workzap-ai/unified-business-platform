@@ -54,6 +54,22 @@ def test_a_note_with_numbers_is_still_described_without_them() -> None:
     assert voice.screen_line("en", True, "12 34 56") == voice.SCREEN_LINES["looking"]["en"]
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        "an invoice totalling fifty dollars",
+        "a sale banner, 50 percent off",
+        "ali's customer orders sheet",
+        "a sheet of salaries for the team",
+        "ایک دکان کی ویب سائٹ کا صفحہ",
+    ],
+)
+def test_a_note_with_money_words_a_name_or_urdu_script_is_not_read_out(note) -> None:
+    """Rule-auditor 2026-11-30: once digits are taken out, these would still leak an amount,
+    a discount or a person's name."""
+    assert voice.screen_line("en", True, note) == voice.SCREEN_LINES["looking"]["en"]
+
+
 @pytest.mark.parametrize("text", ["mera bhai dekh raha hai dukaan", "kal main ne film dekhi"])
 def test_ordinary_talk_about_seeing_is_not_a_screen_question(text) -> None:
     found = voice.control(text, [], "en")
