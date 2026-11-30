@@ -89,7 +89,7 @@ NUDGE_AFTER_S = 20.0  # pi asked and nobody answered for this long: one gentle '
 NUDGE_CAP = 4  # per call
 NUDGE_LINES = {"en": "Take your time.", "ur": "آپ آرام سے بتائیں۔"}
 PACE_LEAD_S = 0.4  # how much audio pi keeps queued ahead of the clock
-BARGE_S = 0.35  # a person must talk this long, without a break, to stop pi
+BARGE_S = 0.6  # a person must talk this long, without a break, to stop pi; a "hmm" is shorter
 # pi's first second is not interruptible, and neither is the AI disclosure: a customer's mic that
 # picks pi's own voice up (or a turn already running when pi began) must not cut it off at once
 BARGE_GRACE_S = 1.2
