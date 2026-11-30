@@ -2,10 +2,10 @@
 
 A citation shows where an answer came from, not that the answer says what the line says. The
 cheapest check that never needs another model call: every figure in the answer (a quantity, an
-amount, a time, a count) must also appear in the lines it cites. A figure that appears nowhere in the cited
-words was invented or misread, so the claim is not "stated". This is a code check, not a prompt
-rule, and it only ever makes pi more careful: it can turn "stated" into "inferred" or an answer
-into "not said in this meeting", never the other way round.
+amount, a time, a count) must also appear in the lines it cites. A figure that appears nowhere
+in the cited words was invented or misread, so the claim is not "stated". This is a code check,
+not a prompt rule, and it only ever makes pi more careful: it can turn "stated" into "inferred"
+or an answer into "not said in this meeting", never the other way round.
 
 Figures are compared as digit strings: "5,000" equals "5000", and digits in other scripts (Urdu,
 Arabic-Indic) count as the same digits. Numbers spoken as words are joined to digits before the
