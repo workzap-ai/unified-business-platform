@@ -475,7 +475,7 @@ class RoomSpeech:
         audio = wav(resample(turn.pcm, turn.sample_rate, STT_RATE), STT_RATE)
         language = self.session.settings.language or None
         text = ""
-        # with no language set the model guesses per turn and wrote Urdu speech in Hindi (Devanagari)
+        # with no language set the model guesses per turn and wrote Urdu speech in Hindi
         # and Russian letters (found live): such a turn is read once more as Urdu, never kept
         for attempt in (language, "ur"):
             try:
