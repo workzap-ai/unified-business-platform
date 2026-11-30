@@ -88,6 +88,8 @@ function MeetingList({ open }: { open: (id: string) => void }) {
   );
   const items = query.data?.items ?? [];
   const unlinked = items.filter((m) => !m.customer_id).length;
+  const [filter, setFilter] = useState<Filter>("all");
+  const shown = items.filter(FILTERS[filter].test);
   return (
     <PageShell>
       <PageHeader
@@ -213,11 +215,49 @@ function MeetingList({ open }: { open: (id: string) => void }) {
               value={unlinked}
             />
           </div>
-          <ul className="space-y-3">
-            {items.map((m) => (
-              <MeetingRow key={m.id} meeting={m} onOpen={open} />
-            ))}
-          </ul>
+          <div
+            role="group"
+            aria-label="Filter meetings"
+            className="mb-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]"
+          >
+            {(Object.keys(FILTERS) as Filter[]).map((key) => {
+              const count = items.filter(FILTERS[key].test).length;
+              if (key !== "all" && count === 0) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                  className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                    filter === key
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-surface text-foreground hover:bg-surface-muted"
+                  }`}
+                >
+                  {FILTERS[key].label}
+                  <span
+                    className={`rounded-full px-1.5 text-xs ${
+                      filter === key ? "bg-white/20" : "bg-surface-sunken"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {shown.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border p-6 text-center text-[13px] text-muted-foreground">
+              No meetings in this view.
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {shown.map((m) => (
+                <MeetingRow key={m.id} meeting={m} onOpen={open} />
+              ))}
+            </ul>
+          )}
         </>
       )}
       <SendBotDialog
@@ -248,6 +288,31 @@ function MeetingList({ open }: { open: (id: string) => void }) {
   );
 }
 
+type Filter = "all" | "review" | "working" | "failed" | "unlinked";
+
+const FILTERS: Record<
+  Filter,
+  { label: string; test: (m: Meeting) => boolean }
+> = {
+  all: { label: "All", test: () => true },
+  review: { label: "Ready to review", test: (m) => m.status === "review" },
+  working: {
+    label: "In progress",
+    test: (m) =>
+      ["created", "uploaded", "transcribing", "analysing"].includes(m.status),
+  },
+  failed: { label: "Needs a retry", test: (m) => m.status === "failed" },
+  unlinked: { label: "Not linked", test: (m) => !m.customer_id },
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  native: "Video room",
+  bot: "pi in a call",
+  upload: "Upload",
+  live: "Recorded live",
+  paste: "Pasted",
+};
+
 function MeetingRow({
   meeting: m,
   onOpen,
@@ -262,7 +327,7 @@ function MeetingRow({
           <button
             type="button"
             onClick={() => onOpen(m.id)}
-            className="flex w-full items-center gap-3 rounded-xl p-4 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="flex min-h-16 w-full items-center gap-3 rounded-xl p-3.5 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:p-4"
           >
             <IconTile
               icon={AudioLines}
@@ -272,9 +337,16 @@ function MeetingRow({
               <span className="block truncate text-[14px] font-semibold">
                 {m.title || "Meeting"}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {m.created_at ? relativeTime(m.created_at) : ""}
-                {m.customer_id ? "" : " · not linked to a customer"}
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                <span>{m.created_at ? relativeTime(m.created_at) : ""}</span>
+                <span aria-hidden>·</span>
+                <span>{SOURCE_LABELS[m.source] ?? "Meeting"}</span>
+                {!m.customer_id && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>not linked to a customer</span>
+                  </>
+                )}
               </span>
             </span>
             <Badge tone={statusTone(m.status)}>
