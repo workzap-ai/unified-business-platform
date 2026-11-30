@@ -27,6 +27,8 @@ MAX_TURN_S = 15.0  # a longer turn is cut here and a new one starts
 NOD_AFTER_S = 5.0  # a person who has talked this long without a break may get a small "mm-hm"
 NOD_PAUSE_S = 0.3  # ...in a breath between words (a pause this long, shorter than a turn's end)
 PRE_ROLL_S = 0.25  # audio kept from just before the voice started, so no word is clipped
+SPEC_AFTER_S = 0.45  # a pause this long may be the end of the turn: reading it can start now
+SPEC_MIN_S = 2.0  # ...but only for a turn with at least this much voice (short ones are cheap)
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,7 @@ class _Person:
     peak: float = 0.0  # loudest frame since the last report (a level, never any sound)
     floor: float = 0.0  # this person's background noise level, learned from quiet frames
     floor_s: float = 0.0  # seconds of quiet heard so far
+    spec_done: bool = False  # this turn already had its early reading (at most one per turn)
 
 
 class TurnCutter:
@@ -106,6 +109,29 @@ class TurnCutter:
         person.nod_at_s = person.length_s
         return True
 
+    def spec_snapshot(self, speaker_id: str, at: float) -> Turn | None:
+        """The turn as it is so far, once, when its speaker has paused long enough that the turn
+        may be over. The caller may start reading it early; the turn is NOT finished (a person who
+        goes on makes the early reading useless, and it is dropped by the caller)."""
+        person = self._people.get(speaker_id)
+        if (
+            person is None
+            or not person.speaking
+            or person.spec_done
+            or person.quiet_s < SPEC_AFTER_S
+            or person.length_s - person.quiet_s < SPEC_MIN_S
+        ):
+            return None
+        person.spec_done = True
+        return Turn(
+            speaker_id=speaker_id,
+            pcm=b"".join(person.frames),
+            sample_rate=self.sample_rate,
+            started_at=person.started_at,
+            ended_at=at,
+            peak=person.turn_peak,
+        )
+
     def _threshold(self, person: _Person) -> float:
         """How loud a frame must be to count as a voice for this person. Never above the default,
         so a noisy room is no worse off; lower for a quiet microphone once its background level is
@@ -134,8 +160,19 @@ class TurnCutter:
     def forget(self, speaker_id: str) -> None:
         self._people.pop(speaker_id, None)
 
-    def feed(self, speaker_id: str, frame: bytes, at: float) -> list[Turn]:
-        """One frame (16-bit mono PCM at the cutter's rate) from one person, at time `at`."""
+    def feed(
+        self,
+        speaker_id: str,
+        frame: bytes,
+        at: float,
+        *,
+        echo: bool = False,
+        voiced: bool | None = None,
+    ) -> list[Turn]:
+        """One frame (16-bit mono PCM at the cutter's rate) from one person, at time `at`.
+        `echo`: the caller says this frame is pi's own voice coming back: it counts as quiet and
+        is not learned as the room's noise. `voiced`: a neural detector's verdict (room_nvad.py);
+        False makes a loud frame count as quiet, None means there is no verdict."""
         if not speaker_id or len(frame) < 2:
             return []
         seconds = (len(frame) // 2) / self.sample_rate
@@ -143,10 +180,10 @@ class TurnCutter:
         person.last_at = at
         level = rms(frame)
         person.peak = max(person.peak, level)
-        loud = level >= self._threshold(person)
+        loud = level >= self._threshold(person) and not echo and voiced is not False
         if person.speaking or loud:
             person.turn_peak = max(person.turn_peak, level)
-        if not loud and not person.speaking and level < LEARN_CEIL:
+        if not loud and not echo and not person.speaking and level < LEARN_CEIL:
             self._learn(person, level, seconds)
         out: list[Turn] = []
         if not person.speaking:
@@ -217,6 +254,7 @@ class TurnCutter:
             peak=person.turn_peak,
         )
         person.turn_peak = 0.0
+        person.spec_done = False
         person.frames = []
         person.nod_at_s = 0.0
         person.speaking = False

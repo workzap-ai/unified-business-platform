@@ -17,8 +17,9 @@ from array import array
 from collections.abc import Callable
 from typing import Any
 
-from app.modules.pi_meetings import agent_voices, room_speech
+from app.modules.pi_meetings import agent_voices, room_echo, room_nvad, room_speech
 from app.modules.pi_meetings.room_agent_claim import Orders
+from app.modules.pi_meetings.room_echo import EchoReference
 from app.modules.pi_meetings.room_speech import RoomSpeech
 from app.modules.pi_meetings.room_vad import Turn, TurnCutter
 
@@ -55,12 +56,17 @@ class RoomRun:
         self.user_id = user_id
         self.cutter = cutter or TurnCutter(sample_rate=48000)
         self.people: set[str] = set()
+        self.echo = EchoReference()  # pi's own voice as heard back (the echo upgrade; else unused)
+        self._echo_seen: dict[str, tuple[int, bool]] = {}  # the last verdict per person
+        self._probes: dict[str, room_nvad.VoiceProbe] = {}  # the neural detector, per person
         self._tasks: set[asyncio.Task[Any]] = set()
         self.dropped = 0
         self._ticks = 0
         self.frames: dict[str, int] = {}  # frames heard per person since the last report
         self.seen: dict[str, float] = {}  # when each person last joined or made a sound
         speech.customers = self.customers
+        if speech.on_output is None:
+            speech.on_output = lambda pcm, rate: self.echo.note_output(pcm, rate, self.clock())
         speech.someone_speaking = self.cutter.speaking
         speech.speaker_active = self.cutter.is_speaking
 
@@ -84,6 +90,8 @@ class RoomRun:
 
     def left(self, speaker_id: str) -> None:
         self.people.discard(speaker_id)
+        self._probes.pop(speaker_id, None)
+        self.echo.forget(speaker_id)
         turn = self.cutter.flush(speaker_id, self.clock())
         if turn is not None:
             self._start(turn)
@@ -96,6 +104,7 @@ class RoomRun:
         session.settings.intake = orders.intake
         session.settings.smart = orders.smart
         session.settings.lead = orders.lead
+        session.settings.fast = orders.voice
         session.settings.language = orders.language
         session.persona = orders.persona
         session.agent_key = orders.agent_key
@@ -116,8 +125,15 @@ class RoomRun:
         if not frame:
             return
         self.cutter.guard = self.speech.speaking  # pi's own echo is not a person
-        for turn in self.cutter.feed(speaker_id, frame, self.clock()):
+        for turn in self.cutter.feed(
+            speaker_id,
+            frame,
+            self.clock(),
+            echo=self._is_echo(speaker_id, frame),
+            voiced=self._voiced(speaker_id, frame),
+        ):
             self._start(turn)
+        self._read_ahead(speaker_id)
         if self.speech.barge_ready(self.cutter.talking_s()):
             self.speech.barge_in()  # a person is talking over pi: pi stops
         elif self.cutter.nod_ready(speaker_id) and len(self._tasks) < MAX_PENDING:
@@ -129,6 +145,8 @@ class RoomRun:
         """Called a few times a second: a turn whose frames stopped coming is finished here."""
         for turn in self.cutter.idle(self.clock()):
             self._start(turn)
+        for who in list(self.people):
+            self._read_ahead(who)
         if self.speech.barge_ready(self.cutter.talking_s()):
             self.speech.barge_in()
         self._ticks += 1
@@ -136,6 +154,40 @@ class RoomRun:
             task = asyncio.ensure_future(self.speech.nudge())
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+
+    def _voiced(self, speaker_id: str, frame: bytes) -> bool | None:
+        """With the nvad upgrade: does a neural detector hear a human voice in this frame? None
+        when the upgrade is off or the detector cannot run (the loudness gate then works alone)."""
+        if "nvad" not in self.speech.session.settings.fast or not room_nvad.available():
+            return None
+        probe = self._probes.get(speaker_id)
+        if probe is None:
+            probe = self._probes[speaker_id] = room_nvad.VoiceProbe()
+        pcm = room_speech.resample(frame, self.cutter.sample_rate, room_nvad.RATE)
+        return probe.push(pcm)
+
+    def _is_echo(self, speaker_id: str, frame: bytes) -> bool:
+        """With the echo upgrade: is this frame pi's own voice coming back through the person's
+        microphone? Judged once per 20 ms window and only while pi's voice could still be coming."""
+        if "echo" not in self.speech.session.settings.fast:
+            return False
+        now = self.clock()
+        self.echo.note_input(speaker_id, frame, self.cutter.sample_rate, now)
+        window = round(now / room_echo.WINDOW_S)
+        seen = self._echo_seen.get(speaker_id)
+        if seen is None or seen[0] != window:
+            seen = (window, self.echo.is_echo(speaker_id, now))
+            self._echo_seen[speaker_id] = seen
+        return seen[1]
+
+    def _read_ahead(self, speaker_id: str) -> None:
+        """A person paused long enough that their turn may be over: start reading it now, so the
+        words are ready when the pause really ends (the stream upgrade; a no-op without it)."""
+        if "stream" not in self.speech.session.settings.fast:
+            return
+        early = self.cutter.spec_snapshot(speaker_id, self.clock())
+        if early is not None:
+            self.speech.prehear(early)
 
     def report(self) -> dict[str, int]:
         """How many frames each person sent since the last report (counts only, no sound)."""

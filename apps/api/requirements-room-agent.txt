@@ -4,3 +4,6 @@
 # Linux (pip-compile --generate-hashes) before this image carries real traffic.
 getstream[webrtc]==8.2.0
 getstream-rtc==0.1.0
+# the neural voice detector (room_nvad.py, the nvad upgrade): onnxruntime runs the vendored Silero VAD model
+# (1.2 MB, MIT, app/modules/pi_meetings/models). Without it the room works as before, on the loudness gate alone.
+onnxruntime==1.31.0

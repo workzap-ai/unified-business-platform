@@ -57,6 +57,8 @@ class Orders:
     copilot: bool = False
     smart: bool = False  # meeting_room_smart: the call ledger and guards (room_ledger.py)
     lead: bool = False  # meeting_room_lead: a question budget; pi moves the call forward itself
+    # the voice upgrades on in this workspace (short names of VOICE_FLAGS): off means as before
+    voice: frozenset[str] = frozenset()
     live_state: dict[str, Any] = field(default_factory=dict)
     # what pi shows as its video right now ({} or {"on": False} when nothing): room_present.py
     present: dict[str, Any] = field(default_factory=dict)
@@ -83,6 +85,20 @@ async def lead_on(session: Any, scope: WorkspaceScope) -> bool:
     """pi leads the call within a question budget in this workspace's rooms (off by default)."""
     brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
     return bool(brain.get("meeting_room_lead") is True)
+
+
+VOICE_FLAGS = {
+    "meeting_room_stream": "stream",
+    "meeting_room_echo": "echo",
+    "meeting_room_nvad": "nvad",
+    "meeting_room_denoise": "denoise",
+}
+
+
+async def voice_flags(session: Any, scope: WorkspaceScope) -> frozenset[str]:
+    """Which voice upgrades this workspace turned on (all off by default)."""
+    brain = (await settings_row(session, scope)).response_rules.get("brain") or {}
+    return frozenset(short for flag, short in VOICE_FLAGS.items() if brain.get(flag) is True)
 
 
 async def present_on(session: Any, scope: WorkspaceScope) -> bool:
@@ -161,6 +177,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
     presenting = allowed and await present_on(session, scope)
     smart = allowed and await smart_on(session, scope)
     lead = allowed and await lead_on(session, scope)
+    voice_on = await voice_flags(session, scope) if allowed else frozenset()
     return Orders(
         room_id=room.id,
         meeting_id=room.meeting_id,
@@ -183,6 +200,7 @@ async def beat(session: Any, room_id: UUID, agent_id: str, now: datetime) -> Ord
         copilot=copilot_on,
         smart=smart,
         lead=lead,
+        voice=voice_on,
         live_state=dict(room.live or {}),
         present=dict(room.present or {}) if presenting else {},
     )
