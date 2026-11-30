@@ -49,7 +49,12 @@ STT_HINT = "Workzap, pi."
 # places and common words people in these calls say: speech-to-text writes them right
 # more often when it has seen them (found live: Lahore was written 'Lourdes')
 STT_PLACES = "Lahore, Karachi, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta."
-STT_FACT_CHARS = 200
+# words small businesses here say, in both scripts: speech-to-text writes them right more often
+# when it has seen them (found live: "kapron ki dukaan" was heard as "a platform")
+STT_VOCAB = (
+    "kapron ki dukaan, kapre, کپڑوں کی دکان, orders, آرڈر, WhatsApp, Shopify, delivery, customers, "
+    "جواب, raat, رات."
+)
 # a turn whose loudest moment stayed under this was room noise or a breath, not speech
 # (live test 18: sentences like 'I'm a ... idiot' were written out of silence)
 STT_MIN_PEAK = 650
@@ -507,10 +512,10 @@ class RoomSpeech:
         return bool(self.is_muted and await self.is_muted())
 
     def stt_prompt(self) -> str:
-        """What speech-to-text is told before each turn: pi's names, common places, and the
-        few words pi already learned in this call (the customer's trade and place come back)."""
-        facts = " ".join(self.session.facts)[-STT_FACT_CHARS:]
-        return " ".join(part for part in (STT_HINT, STT_PLACES, facts) if part)
+        """What speech-to-text is told before each turn: pi's names, common places and trade words.
+        What pi itself noted from the call is NOT sent: a wrong note ("platform") came back as
+        what the person was heard to say, and every later turn repeated it (found live)."""
+        return " ".join(part for part in (STT_HINT, STT_PLACES, STT_VOCAB) if part)
 
     def prehear(self, turn: Turn) -> None:
         """Start reading a turn that is probably over (its speaker paused), before the pause ends.

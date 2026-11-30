@@ -77,7 +77,7 @@ async def test_faster_undoes_slower() -> None:
     assert session.slow is False
 
 
-async def test_speech_to_text_is_told_the_places_and_what_pi_learned() -> None:
+async def test_speech_to_text_is_told_the_places_and_trade_words_but_not_what_pi_learned() -> None:
     seen = []
 
     class Hear(Manager):
@@ -88,7 +88,9 @@ async def test_speech_to_text_is_told_the_places_and_what_pi_learned() -> None:
     speech, manager, out, session = build(Hear())
     session.facts = ["tailoring shop, bridal wear"]
     await speech.on_turn(turn())
-    assert "Lahore" in seen[0] and "tailoring shop" in seen[0] and seen[0].startswith("Workzap")
+    # pi's own notes stay out of the prompt: a wrong note came back as the heard words (found live)
+    assert "Lahore" in seen[0] and "dukaan" in seen[0] and seen[0].startswith("Workzap")
+    assert "tailoring shop" not in seen[0]
 
 
 async def test_a_backlog_of_short_turns_is_answered_once_with_everything_said() -> None:

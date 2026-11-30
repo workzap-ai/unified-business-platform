@@ -268,6 +268,17 @@ async def test_the_speech_to_text_gets_the_spelling_hint_and_an_echo_of_it_is_dr
     assert asked["prompt"].startswith(room_speech.STT_HINT) and "Lahore" in asked["prompt"]
 
 
+def test_what_pi_noted_never_goes_back_into_the_speech_to_text_prompt():
+    """Found live: a wrong note ("platform") was sent as the prompt, so every later turn was
+    written as 'a platform where ...' whatever the person said."""
+    manager = Manager()
+    speech, _, _, session = build(manager)
+    session.facts.append("sells a platform for users")
+    prompt = speech.stt_prompt()
+    assert "platform" not in prompt
+    assert "dukaan" in prompt and "Lahore" in prompt and prompt.startswith(room_speech.STT_HINT)
+
+
 async def test_pi_reports_what_it_did_after_the_disclosure_and_after_a_spoken_turn():
     seen = []
 

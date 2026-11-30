@@ -8,7 +8,6 @@ import {
   type LiveLine,
   type LiveTip,
 } from "../meeting-room-service";
-import { toRomanUrdu } from "./roman-urdu";
 
 /**
  * The live view of the call, read from the server by polling (the agent writes it): captions with a
@@ -118,8 +117,10 @@ function Who({ line }: { line: LiveLine }) {
   );
 }
 
+/** The words as they were said. Urdu script is shown as written: turning it into Roman letters
+ *  guesses the vowels and made pi's own line unreadable ("alasalam likama, mein pi hona"). */
 function Original({ line }: { line: LiveLine }) {
-  return <>{line.lang === "ur" ? toRomanUrdu(line.text) : line.text}</>;
+  return <>{line.text}</>;
 }
 
 /** Captions with translation. Shows `fallback` (the video service's captions) until the agent
