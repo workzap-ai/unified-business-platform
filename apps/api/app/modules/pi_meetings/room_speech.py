@@ -146,7 +146,10 @@ def split_sentences(text: str) -> list[str]:
             chunks.append(carry)
             carry = ""
     if carry:
-        if chunks and len(carry) < MIN_CHUNK_CHARS:
+        # a short closing question keeps its own piece: inside one long Urdu line the speech
+        # service dropped it (found live: "... AI اسسٹنٹ۔ آپ کیسے ہیں؟" was heard without the
+        # question, though it was in the captions)
+        if chunks and len(carry) < MIN_CHUNK_CHARS and not carry.endswith(("?", "؟")):
             chunks[-1] = f"{chunks[-1]} {carry}"
         else:
             chunks.append(carry)
@@ -528,6 +531,7 @@ class RoomSpeech:
         if self.customers() != 1 or self.name_of is None:
             return ""
         name = voice.first_name(self.name_of(speaker_id))
+        logger.info("room_join_name found=%s", bool(name))  # whether, never the name
         if name:
             self._greeted = name
         return name
@@ -862,6 +866,7 @@ class RoomSpeech:
                             on_screen=self.on_screen() if self.on_screen else "",
                             sight_on=self.can_see_screen,
                             screen_about=self.screen_about(),
+                            agent_key=self.session.agent_key,
                             ledger=state.ledger if smart else None,
                             unclear=unclear,
                             lead=lead,

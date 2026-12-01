@@ -902,6 +902,7 @@ function InCall({
   onEnded: () => void;
 }) {
   const state = useRoomLive();
+  const agentKey = usePiAgent();
   const [captionsOn, setCaptionsOn] = useState(true);
   const [copilotOn, setCopilotOn] = useState(false);
   return (
@@ -916,7 +917,12 @@ function InCall({
         <Companion />
         {captionsOn && (
           <div className="pi-room__captions">
-            <LiveCaptions state={state} fallback={<Captions />} stage />
+            <LiveCaptions
+              state={state}
+              fallback={<Captions />}
+              stage
+              agentKey={agentKey}
+            />
           </div>
         )}
         {copilotOn && state.copilot && (

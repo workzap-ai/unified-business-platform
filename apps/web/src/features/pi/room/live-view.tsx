@@ -109,10 +109,25 @@ const MODES: Array<{ id: Mode; label: string }> = [
   { id: "translation", label: "Translated" },
 ];
 
-function Who({ line }: { line: LiveLine }) {
+/** The caption name of a built-in room agent; pi and custom agents show "pi". */
+const AGENT_TITLES: Record<string, string> = {
+  sales_coach: "Sales Coach",
+  negotiation_coach: "Negotiation Coach",
+  presentation_coach: "Presentation Coach",
+  training_coach: "Training Coach",
+  hustle_coach: "Hustle Coach",
+  customer_success: "Customer Care",
+  interviewer: "Interview Notes",
+};
+
+export function aiLabel(agentKey: string | undefined): string {
+  return `${(agentKey && AGENT_TITLES[agentKey]) || "pi"} (AI)`;
+}
+
+function Who({ line, ai }: { line: LiveLine; ai: string }) {
   return (
     <span className="mb-0.5 block w-fit rounded-full bg-primary/20 px-2 py-0.5 text-xs font-medium text-primary [.pi-room__captions_&]:bg-white/15 [.pi-room__captions_&]:text-white">
-      {line.role === "pi" ? "pi (AI)" : line.name || "Speaker"}
+      {line.role === "pi" ? ai : line.name || "Speaker"}
     </span>
   );
 }
@@ -130,12 +145,17 @@ export function LiveCaptions({
   state,
   fallback,
   stage = false,
+  agentKey,
 }: {
   state: LiveState;
   fallback: ReactNode;
   /** Drawn over the dark stage (white text, no card) instead of as a card on the page. */
   stage?: boolean;
+  /** The room's agent: its lines are labelled with its name (found live: "pi (AI)" was shown
+   *  for a Presentation Coach). */
+  agentKey?: string;
 }) {
+  const ai = aiLabel(agentKey);
   // the room is drawn only in the browser (never on the server), so the saved choice is read here
   const [mode, setMode] = useState<Mode>(readMode);
   function choose(next: Mode) {
@@ -194,7 +214,7 @@ export function LiveCaptions({
           <div key={line.n} className="space-y-0.5 leading-snug">
             {showOriginal && (
               <p>
-                <Who line={line} />
+                <Who line={line} ai={ai} />
                 <Original line={line} />
               </p>
             )}
@@ -208,7 +228,7 @@ export function LiveCaptions({
                     : undefined
                 }
               >
-                {!showOriginal && <Who line={line} />}
+                {!showOriginal && <Who line={line} ai={ai} />}
                 {line.tr}
               </p>
             )}

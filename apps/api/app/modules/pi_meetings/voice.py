@@ -889,6 +889,7 @@ async def reply_to(
     on_screen: str = "",
     sight_on: bool = False,
     screen_about: str = "",
+    agent_key: str = "",
     prefer: str = "",
     wants_solution: bool = False,
     persona: str = "",
@@ -1024,6 +1025,8 @@ async def reply_to(
         system += LEAD_NOTE
     if persona:
         system += PERSONA_GAP + persona
+    if who := agent_voices.identity_for(agent_key):
+        system += PERSONA_GAP + who
 
     async def ask(note: str = "") -> Any:
         payload = json.dumps({**body, **({"correction": note} if note else {})}, ensure_ascii=False)

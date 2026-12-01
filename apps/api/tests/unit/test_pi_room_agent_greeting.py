@@ -66,3 +66,22 @@ def test_the_join_name_is_read_from_the_participant_and_used_only_for_a_lone_gue
     assert name_of("g_1") == "Hassan" and name_of("") == "Hassan"
     names["g_2"] = "Sara"
     assert name_of("") == ""  # two guests: nobody is greeted by a name
+
+
+def test_a_built_in_agent_is_told_who_it_is_and_what_it_does() -> None:
+    """Found live: asked "aap ka kaam kya hai?", a Presentation Coach gave pi's line."""
+    who = agent_voices.identity_for("presentation_coach")
+    assert "Presentation Coach" in who and "not pi" in who and "presentation" in who
+    assert agent_voices.identity_for("pi") == "" and agent_voices.identity_for("custom-1") == ""
+    for key in agent_voices.TITLES:
+        assert key in agent_voices.ROLES
+
+
+def test_a_short_closing_question_keeps_its_own_piece_of_audio() -> None:
+    """Found live: one long Urdu line in one speech call lost its closing question. With the stream
+    upgrade the question gets its own piece (off by default: one call per line, as before)."""
+    from app.modules.pi_meetings.room_speech import split_sentences
+
+    line = voice.late_opening("ur", "presentation_coach", "")
+    parts = split_sentences(line)
+    assert len(parts) >= 2 and parts[-1].endswith("؟") and len(parts[-1]) < len(line) // 2

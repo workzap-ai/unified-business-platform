@@ -32,6 +32,20 @@ TITLES: dict[str, str] = {
     "customer_success": "Customer Care",
     "interviewer": "Interview Notes",
 }
+# what each built-in agent does in a live room, said when asked "what do you do?" (found live: a
+# Presentation Coach answered "I'm an AI here to help your business", pi's line)
+ROLES: dict[str, str] = {
+    "sales_coach": "I help you see where a sales conversation moved forward or got stuck.",
+    "negotiation_coach": "I help you see where each side gave something and where they held firm.",
+    "presentation_coach": (
+        "I help you practise a presentation: how clear and well ordered it is, and what "
+        "questions people may ask."
+    ),
+    "training_coach": "I help you check what was taught and what was really understood.",
+    "hustle_coach": "I help you keep your energy and focus and find the next small step.",
+    "customer_success": "I help with complaints: how the customer feels and what was promised.",
+    "interviewer": "I note the answers given and the follow-up questions worth asking.",
+}
 # the agents the room shows as a woman: in Urdu they speak in the feminine ("sun rahi hoon")
 FEMALE = frozenset({"negotiation_coach", "presentation_coach", "hustle_coach"})
 
@@ -42,6 +56,20 @@ def title_for(agent_key: str | None) -> str:
 
 def is_female(agent_key: str | None) -> bool:
     return (agent_key or "") in FEMALE
+
+
+def identity_for(agent_key: str | None) -> str:
+    """Who the agent is in a live room, for the reply prompt ('' for pi and custom agents): its own
+    name, not pi, and its job in one sentence when asked. Data below the rules: the AI disclosure
+    and every rule stay as they are."""
+    role = ROLES.get(agent_key or "")
+    if not role:
+        return ""
+    title = title_for(agent_key)
+    return (
+        f"In this room you are {title}, an AI from Workzap, not pi. When asked who you are or what "
+        f'you do, answer in one sentence like: "{role}" Keep your questions about that job.'
+    )
 
 
 # How each agent sounds as a person: age, warmth and pace, added to the shared "real person on a
