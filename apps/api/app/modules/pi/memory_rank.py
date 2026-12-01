@@ -76,8 +76,26 @@ RECENT = 0.25  # the most a newer date can add
 SAME = 0.85  # share of words two records must share to be the same thing said twice
 
 
+_DOUBLE = re.compile(r"([a-z])\1+")
+
+
+def fold(word: str) -> str:
+    """Roman Urdu has no fixed spelling ("dukaan" / "dukan", "kapray" / "kapre", "zaroorat" /
+    "zarurat"): a Latin word is folded so the spellings meet (research 2026-12-01: lexical
+    matching is what Roman Urdu breaks). "oo" and "ee" become "u" and "i", other doubled letters
+    become one, "ay" at the end becomes "e". Urdu script and digits are left alone."""
+    if not word.isascii() or not word.isalpha():
+        return word
+    word = _DOUBLE.sub(r"\1", word.replace("oo", "u").replace("ee", "i"))
+    if len(word) > 3 and word.endswith("ay"):
+        word = word[:-2] + "e"
+    return word
+
+
 def stem(word: str) -> str:
-    """A crude stem so "orders" matches "order" and "delivered" matches "delivering"."""
+    """A crude stem so "orders" matches "order" and "delivered" matches "delivering", after
+    folding Roman Urdu spellings together."""
+    word = fold(word)
     for tail in ("ing", "ed", "es", "s"):
         if len(word) > len(tail) + 3 and word.endswith(tail):
             return word[: -len(tail)]
