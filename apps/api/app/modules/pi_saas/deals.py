@@ -42,7 +42,8 @@ from app.modules.customers.service import CustomerService
 from app.modules.notifications.service import notify
 from app.modules.orders.models import Order, OrderLine
 from app.modules.orders.service import OrderService
-from app.modules.pi.models import PiConversation, PiMessage
+from app.modules.pi.flow import brain_mode
+from app.modules.pi.models import PiConversation, PiMessage, PiSettings
 from app.modules.pi.tools.base import PI_RUNTIME_PERMISSIONS
 from app.modules.pi_saas import customer_payments as cp
 from app.modules.pi_saas import pay_links
@@ -618,6 +619,16 @@ async def auto_proposal(
         return []
 
 
+async def _brain_workspace(session: AsyncSession, scope: WorkspaceScope) -> bool:
+    rules = await session.scalar(
+        select(PiSettings.response_rules).where(
+            PiSettings.tenant_id == scope.tenant_id,
+            PiSettings.environment_id == scope.environment_id,
+        )
+    )
+    return brain_mode(rules)
+
+
 async def _auto_proposal(
     session: AsyncSession,
     scope: WorkspaceScope,
@@ -635,6 +646,13 @@ async def _auto_proposal(
         .limit(1)
     )
     quote = await proposal_from_lead(session, scope, lead.id, written)
+    # In brain mode a reviewer approves every quote (non-negotiable). pi's draft is created as
+    # source "manual", which skipped the pi approval rule, so a fully priced draft went out
+    # unread (audit 2026-12-01). send_proposal then raises QUOTE_NEEDS_APPROVAL and the desk
+    # gets the request. Other workspaces keep catalog-priced auto-send (their own setting).
+    if await _brain_workspace(session, scope):
+        quote.requires_approval = True
+        await session.flush()
     if revised is not None:
         add_note(lead, f"revised proposal {quote.number} made after the requested changes")
     lines = list(
@@ -646,20 +664,22 @@ async def _auto_proposal(
     )
     priced = bool(lines) and all(line.unit_price > 0 for line in lines)
     if priced:
+        number = quote.number  # read before the savepoint: its rollback expires the rows
         try:
             async with session.begin_nested():
                 _, ids = await send_proposal(session, scope, settings, quote.id)
         except BusinessRuleViolation as exc:
             if exc.code != "QUOTE_NEEDS_APPROVAL":
                 raise
-            add_note(lead, f"proposal {quote.number} made from catalog prices; needs approval")
+            await session.refresh(quote)
+            add_note(lead, f"proposal {number} made from catalog prices; needs approval")
             await _desk_request(
                 session,
                 scope,
                 lead,
                 quote,
                 "approve",
-                f"Approve proposal {quote.number}",
+                f"Approve proposal {number}",
                 "pi made it from the confirmed brief with your catalog prices. Approve it "
                 "and pi sends it on WhatsApp.",
                 f"/quotes/{quote.id}",

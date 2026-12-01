@@ -120,6 +120,30 @@ async def test_confirmed_brief_becomes_a_sent_proposal_with_catalog_prices(
     await pi.close()
 
 
+async def test_in_brain_mode_a_catalog_priced_proposal_waits_for_approval(
+    api, business_db, monkeypatch
+):
+    # "A reviewer approves every quote" (audit 2026-12-01): nothing goes out unread.
+    mock_ai(monkeypatch, [confirmed("Website")])
+    pi = await pi_workspace(api, business_db, business_type="service_business")
+    await _catalog(api, "Website", "1500.00")
+    await pi.process("I need a website for my bakery, yes that's all", "brain-approve-1")
+    lead = await _lead(pi)  # the confirmed brief made the lead; the proposal job has not run
+    switched = await api.patch(
+        "/api/v1/pi/settings/response_rules", json={"value": {"pi_mode": "brain"}}
+    )
+    assert switched.status_code == 200, switched.text
+    await draft_pi_proposal(pi.ctx, str(lead.id))
+    await pi.deliver_all()
+    lead = await _lead(pi)
+    quote = await pi.db.scalar(select(Quote).where(Quote.lead_id == lead.id))
+    assert quote is not None and quote.total == 1500
+    assert quote.requires_approval and quote.status != "sent"  # nothing went out unread
+    assert not any("/d/" in m.body for m in await pi.outbound())
+    assert f"proposal {quote.number} made from catalog prices; needs approval" in lead.notes
+    await pi.close()
+
+
 async def test_pi_writes_the_proposal_and_only_catalog_options_carry_prices(
     api, business_db, monkeypatch
 ):

@@ -5468,6 +5468,26 @@ SAYS_UNREAD = re.compile(
 )
 
 
+_FILLER_ONLY = re.compile(
+    r"^\W*(?:ok(?:ay)?|okk+|hmm+|hm|acha+|achha|theek(?: hai)?|thik(?: hai)?|sure|fine|alright|"
+    r"jee|ji|g|👍|👌)\W*$",
+    re.IGNORECASE,
+)
+
+
+def accept_is_clear(latest: str) -> bool:
+    """Whether the latest message can be taking up a proposal: not a bare acknowledgement and
+    not a no or a "later" by the yes/no classifier. Words like "accept", "haan, theek hai, bhej
+    do" still pass; the model still has to quote them as its evidence."""
+    from app.modules.pi import decisions
+
+    said = " ".join((latest or "").split())
+    if not said or _FILLER_ONLY.match(said):
+        return False
+    answer, _ = decisions.classify(said)
+    return answer not in (decisions.Answer.NO, decisions.Answer.LATER)
+
+
 def link_unread(turn: "ServiceTurn", context: dict[str, Any]) -> bool:
     """Every link in their latest message failed to open and the reply doesn't say so."""
     links = context.get("shared_links") or []
@@ -7341,6 +7361,11 @@ async def compose_service_turn_inner(
         or turn.proposal_evidence not in latest
     ):
         turn.proposal_answer = "none"  # Only an explicit answer to a real open proposal.
+    if turn.proposal_answer == "accepted" and not accept_is_clear(latest):
+        # An acceptance makes an order, an invoice and a payment link: "ok", "hmm", "theek" alone,
+        # a no or a "later" is never one (audit 2026-12-01: the evidence only had to be a
+        # substring of the latest message, so "ok" passed).
+        turn.proposal_answer = "none"
     if turn.consent != "unchanged" and (
         not turn.consent_evidence.strip() or turn.consent_evidence not in latest
     ):
