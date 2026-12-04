@@ -1696,3 +1696,29 @@ main:focus {
   border: 1px solid var(--wz-line);
   border-radius: 16px;
 }
+
+/* ---------- legal pages ---------- */
+.wz-legal {
+  max-width: 46rem;
+}
+.wz-legal .wz-h3 {
+  margin: 44px 0 12px;
+}
+.wz-legal .wz-h3:first-child {
+  margin-top: 0;
+}
+.wz-legal p {
+  margin: 0 0 16px;
+}
+.wz-legal ul {
+  margin: 0 0 18px;
+  padding-left: 1.25em;
+}
+.wz-legal li {
+  margin: 0 0 10px;
+}
+.wz-legal a {
+  color: var(--wz-green-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

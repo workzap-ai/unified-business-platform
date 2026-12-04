@@ -368,6 +368,9 @@ export function SiteFooter() {
               <li>
                 <Link href="/contact">Contact</Link>
               </li>
+              <li>
+                <Link href="/privacy">Privacy Policy</Link>
+              </li>
             </ul>
             <h2 className="wz-foot-sub">Get started</h2>
             <ul>

@@ -28,7 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   ].map(
     (p) => `${PI.siteUrl}/nori${p}`,
   );
-  const workzap = ["", "/products", "/company", "/contact"].map(
+  const workzap = ["", "/products", "/company", "/contact", "/privacy"].map(
     (p) => `${PI.siteUrl}${p}`,
   );
   return [...workzap, ...nori, ...pi].map((url) => ({ url }));
