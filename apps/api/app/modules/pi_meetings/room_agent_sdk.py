@@ -53,6 +53,7 @@ from app.modules.pi_meetings.room_screen_research import Research
 from app.modules.pi_meetings.room_sight import Beacon, Sight
 from app.modules.pi_meetings.room_speech import RoomSpeech, Session
 from app.modules.pi_meetings.room_speech import Settings as SpeechSettings
+from app.shared import error_tracking
 
 logger = logging.getLogger("pi_room_agent")
 
@@ -512,6 +513,7 @@ async def main() -> None:
     """The agent service: claim rooms, hold them, repeat. One process, a few rooms."""
     settings = get_settings()
     logging.basicConfig(level=logging.INFO)
+    error_tracking.init("pi-room-agent")  # off unless SENTRY_DSN is set; types only
     engine = create_engine(settings)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     http = httpx.AsyncClient(timeout=15, follow_redirects=False)
