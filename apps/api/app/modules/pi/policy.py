@@ -71,6 +71,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_stream",
                 "meeting_room_echo",
                 "meeting_room_nvad",
+                "meeting_room_smart_turn",
                 "meeting_room_denoise",
                 "meeting_ground_figures",
             }
@@ -111,6 +112,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_stream",  # sentence by sentence speech, the pause used to read ahead
                 "meeting_room_echo",  # pi's own voice in a customer's microphone is not a person
                 "meeting_room_nvad",  # a neural voice detector next to the loudness gate
+                "meeting_room_smart_turn",  # a model's view of "finished" moves the turn-end pause
                 "meeting_room_denoise",  # steady background noise removed before speech-to-text
             ):
                 ensure(type(brain.get(fast_flag, False)) is bool)

@@ -91,6 +91,7 @@ VOICE_FLAGS = {
     "meeting_room_stream": "stream",
     "meeting_room_echo": "echo",
     "meeting_room_nvad": "nvad",
+    "meeting_room_smart_turn": "smart_turn",
     "meeting_room_denoise": "denoise",
 }
 

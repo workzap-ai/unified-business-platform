@@ -17,7 +17,14 @@ from array import array
 from collections.abc import Callable
 from typing import Any
 
-from app.modules.pi_meetings import agent_voices, room_echo, room_nvad, room_speech
+from app.modules.pi_meetings import (
+    agent_voices,
+    room_echo,
+    room_nvad,
+    room_smart_turn,
+    room_speech,
+    room_vad,
+)
 from app.modules.pi_meetings.room_agent_claim import Orders
 from app.modules.pi_meetings.room_echo import EchoReference
 from app.modules.pi_meetings.room_speech import RoomSpeech
@@ -134,6 +141,7 @@ class RoomRun:
         ):
             self._start(turn)
         self._read_ahead(speaker_id)
+        self._end_hint(speaker_id)
         if self.speech.barge_ready(self.cutter.voiced_s()):
             self.speech.barge_in()  # a person is talking over pi: pi stops
         elif self.cutter.nod_ready(speaker_id) and len(self._tasks) < MAX_PENDING:
@@ -147,6 +155,7 @@ class RoomRun:
             self._start(turn)
         for who in list(self.people):
             self._read_ahead(who)
+            self._end_hint(who)
         if self.speech.barge_ready(self.cutter.voiced_s()):
             self.speech.barge_in()
         self._ticks += 1
@@ -188,6 +197,32 @@ class RoomRun:
         early = self.cutter.spec_snapshot(speaker_id, self.clock())
         if early is not None:
             self.speech.prehear(early)
+
+    def _end_hint(self, speaker_id: str) -> None:
+        """With the smart_turn upgrade: a person paused, so a model that listens to the end of their
+        speech says whether it sounds finished, and the pause that ends the turn is moved a little
+        (shorter after a complete phrase, longer in the middle of a thought). A hint only; the
+        turn is still cut by the cutter, and a model that cannot run changes nothing."""
+        if "smart_turn" not in self.speech.session.settings.fast or len(self._tasks) >= MAX_PENDING:
+            return
+        early = self.cutter.hint_snapshot(speaker_id, self.clock())
+        if early is None:
+            return
+        task = asyncio.ensure_future(self._read_end(early))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def _read_end(self, early: Turn) -> None:
+        try:
+            pcm = room_speech.resample(early.pcm, early.sample_rate, room_smart_turn.RATE)
+            probability = await asyncio.to_thread(room_smart_turn.complete_probability, pcm)
+            if probability is None:
+                return
+            seconds = room_smart_turn.end_silence_for(probability, room_vad.END_SILENCE_S)
+            self.cutter.set_end_silence(early.speaker_id, seconds)
+            logger.info("room_end_hint finished=%.2f pause=%.1f", probability, seconds)
+        except Exception:  # noqa: BLE001 - a hint must never stop the agent
+            logger.exception("room_end_hint_failed")
 
     def report(self) -> dict[str, int]:
         """How many frames each person sent since the last report (counts only, no sound)."""

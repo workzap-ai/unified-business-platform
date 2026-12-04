@@ -29,6 +29,10 @@ NOD_PAUSE_S = 0.3  # ...in a breath between words (a pause this long, shorter th
 PRE_ROLL_S = 0.25  # audio kept from just before the voice started, so no word is clipped
 SPEC_AFTER_S = 0.45  # a pause this long may be the end of the turn: reading it can start now
 SPEC_MIN_S = 2.0  # ...but only for a turn with at least this much voice (short ones are cheap)
+HINT_AFTER_S = 0.3  # a pause this long: the model is asked now (it needs ~0.2 s on one CPU thread)
+HINT_MIN_S = 0.8  # a turn needs this much voice before a second opinion on its end is asked
+END_MIN_S = 0.6  # a hint can shorten the turn-end pause to this at the least (0.65 cut people)
+END_MAX_S = 1.4  # ...and lengthen it to this at the most
 
 
 @dataclass(frozen=True)
@@ -70,6 +74,8 @@ class _Person:
     floor: float = 0.0  # this person's background noise level, learned from quiet frames
     floor_s: float = 0.0  # seconds of quiet heard so far
     spec_done: bool = False  # this turn already had its early reading (at most one per turn)
+    end_silence: float = END_SILENCE_S  # the pause that ends this turn (a hint may move it)
+    hint_done: bool = False  # this pause already had its end-of-turn reading
 
 
 class TurnCutter:
@@ -110,7 +116,7 @@ class TurnCutter:
             person is None
             or not person.speaking
             or person.length_s - person.nod_at_s < NOD_AFTER_S
-            or not NOD_PAUSE_S <= person.quiet_s < END_SILENCE_S
+            or not NOD_PAUSE_S <= person.quiet_s < person.end_silence
         ):
             return False
         person.nod_at_s = person.length_s
@@ -138,6 +144,37 @@ class TurnCutter:
             ended_at=at,
             peak=person.turn_peak,
         )
+
+    def hint_snapshot(self, speaker_id: str, at: float) -> Turn | None:
+        """The turn so far, once per pause, so a second opinion (room_smart_turn) can say whether
+        it sounds finished. Like `spec_snapshot`, the turn is NOT finished and nothing is kept."""
+        person = self._people.get(speaker_id)
+        if (
+            person is None
+            or not person.speaking
+            or person.hint_done
+            or person.quiet_s < HINT_AFTER_S
+            or person.voiced_s < HINT_MIN_S
+        ):
+            return None
+        person.hint_done = True
+        return Turn(
+            speaker_id=speaker_id,
+            pcm=b"".join(person.frames),
+            sample_rate=self.sample_rate,
+            started_at=person.started_at,
+            ended_at=at,
+            peak=person.turn_peak,
+        )
+
+    def set_end_silence(self, speaker_id: str, seconds: float) -> None:
+        """Move the pause that ends this person's current turn. Always inside END_MIN_S..END_MAX_S
+        and never before the model could have answered, so a wrong hint can only make pi a little
+        quicker or a little slower, never cut a turn mid-word. It lasts until the person speaks
+        again."""
+        person = self._people.get(speaker_id)
+        if person is not None and person.speaking and person.hint_done and person.quiet_s > 0:
+            person.end_silence = min(END_MAX_S, max(END_MIN_S, HINT_AFTER_S + 0.1, seconds))
 
     def _threshold(self, person: _Person) -> float:
         """How loud a frame must be to count as a voice for this person. Never above the default,
@@ -201,7 +238,10 @@ class TurnCutter:
         if loud:
             person.voiced_s += seconds
         person.quiet_s = 0.0 if loud else person.quiet_s + seconds
-        if person.quiet_s >= END_SILENCE_S or person.length_s >= MAX_TURN_S:
+        if loud:  # they went on: the last end-of-turn hint no longer applies
+            person.end_silence = END_SILENCE_S
+            person.hint_done = False
+        if person.quiet_s >= person.end_silence or person.length_s >= MAX_TURN_S:
             turn = self._finish(speaker_id, person, at)
             if turn is not None:
                 out.append(turn)
@@ -214,7 +254,7 @@ class TurnCutter:
         out: list[Turn] = []
         for speaker_id, person in self._people.items():
             gap = at - person.last_at
-            if person.speaking and gap >= END_SILENCE_S:
+            if person.speaking and gap >= person.end_silence:
                 person.quiet_s += gap
                 person.length_s += gap
                 turn = self._finish(speaker_id, person, at)
@@ -265,6 +305,8 @@ class TurnCutter:
         )
         person.turn_peak = 0.0
         person.spec_done = False
+        person.end_silence = END_SILENCE_S
+        person.hint_done = False
         person.frames = []
         person.nod_at_s = 0.0
         person.speaking = False

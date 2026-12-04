@@ -189,7 +189,7 @@ class Settings:
     # moves the call forward itself; it uses the ledger even when `smart` is off
     lead: bool = False
     # the voice upgrades the workspace turned on (room_agent_claim.VOICE_FLAGS short names):
-    # stream, echo, nvad, denoise. Empty means the code path of before, unchanged.
+    # stream, echo, nvad, smart_turn, denoise. Empty means the code path of before, unchanged.
     fast: frozenset[str] = frozenset()
 
 
