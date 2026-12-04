@@ -7,3 +7,5 @@ getstream-rtc==0.1.0
 # the neural voice detector (room_nvad.py, the nvad upgrade): onnxruntime runs the vendored Silero VAD model
 # (1.2 MB, MIT, app/modules/pi_meetings/models). Without it the room works as before, on the loudness gate alone.
 onnxruntime==1.31.0
+# error tracking (app/shared/error_tracking.py): inert unless SENTRY_DSN is set; exception types only
+sentry-sdk>=2.20,<3

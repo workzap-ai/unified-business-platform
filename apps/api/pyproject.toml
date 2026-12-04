@@ -63,6 +63,10 @@ module = ["arq.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = ["sentry_sdk.*"]  # room agent image only
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["qrcode.*"]
 ignore_missing_imports = true
 
