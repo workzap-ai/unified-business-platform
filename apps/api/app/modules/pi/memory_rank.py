@@ -11,6 +11,8 @@ something the person said.
 `order` ranks the records for the owner's latest message, with rules a person can read:
 
 * a record that shares the message's rarer words comes first (rare words count more than "the");
+  a word spelled a little differently still counts, for less (trigram overlap, as Postgres'
+  pg_trgm measures it, done here because the records are already in hand and need no new query);
 * what the owner said or confirmed outranks a derived reading, which outranks a pi guess;
 * a correction and a stated fact outrank a stored message or file name;
 * a newer record beats an older one with the same words (a small bonus, never enough to beat a
@@ -74,6 +76,8 @@ CARRY_MAX_WORDS = 5  # ...or this few when it points back ("that", "wahi")
 RELEVANCE = 4.0  # how much matching the message weighs next to status and source
 RECENT = 0.25  # the most a newer date can add
 SAME = 0.85  # share of words two records must share to be the same thing said twice
+FUZZY_MIN = 0.5  # trigram overlap at which two different spellings count as one word
+FUZZY_LEN = 4  # shorter words are never matched loosely ("hai" must not meet "hain")
 
 
 _DOUBLE = re.compile(r"([a-z])\1+")
@@ -108,6 +112,37 @@ def tokens(text: str) -> list[str]:
         for w in (m.lower() for m in WORD.findall(text or ""))
         if (len(w) > 1 or w.isdigit()) and w not in STOP
     ]
+
+
+def _grams(word: str) -> set[str]:
+    padded = f"  {word} "  # pg_trgm pads a word with two spaces in front and one behind
+    return {padded[i : i + 3] for i in range(len(padded) - 2)}
+
+
+def trigram_similarity(a: str, b: str) -> float:
+    """Shared three-letter pieces over all pieces, 0 to 1 (as pg_trgm's similarity() measures)."""
+    grams_a, grams_b = _grams(a), _grams(b)
+    return len(grams_a & grams_b) / len(grams_a | grams_b)
+
+
+def _loose(word: str) -> bool:
+    return len(word) >= FUZZY_LEN and word.isascii() and word.isalpha()
+
+
+def credit(word: str, vocabulary: set[str]) -> float:
+    """1.0 when `word` is in `vocabulary`; otherwise how closely a Latin word of similar length
+    and the same first letter is spelled to it (below 1.0, so exact always wins); else 0."""
+    if word in vocabulary:
+        return 1.0
+    if not _loose(word):
+        return 0.0
+    best = 0.0
+    for other in vocabulary:
+        if other[:1] == word[:1] and _loose(other) and abs(len(other) - len(word)) <= 2:
+            near = trigram_similarity(word, other)
+            if near >= FUZZY_MIN:
+                best = max(best, near)
+    return best
 
 
 def _similar(a: set[str], b: set[str]) -> bool:
@@ -148,7 +183,8 @@ def order(
         loops_first = [r for r in items if _is_open(r)][:OPEN_MAX]
         return loops_first + [r for r in items if not any(r is x for x in loops_first)]
     words = [set(tokens(str(r.get("text") or ""))) for r in items]
-    seen = Counter(w for ws in words for w in ws)
+    near = [{w: credit(w, ws) for w in asked} for ws in words]
+    seen = Counter(w for row in near for w, c in row.items() if c > 0)
     total = len(items)
     # rare words weigh more: a word in every record tells nothing, a word in one is a pointer
     idf = {w: math.log(1 + total / seen[w]) if seen[w] else 0.0 for w in asked}
@@ -156,7 +192,7 @@ def order(
     newest = max((str(r.get("at") or "") for r in items), default="")
     scored: list[tuple[float, int]] = []
     for i, record in enumerate(items):
-        match = sum(idf[w] for w in asked & words[i]) / weight
+        match = sum(idf[w] * c for w, c in near[i].items()) / weight
         score = (
             RELEVANCE * match
             + STATUS_WEIGHT.get(str(record.get("status") or ""), 0.4)
