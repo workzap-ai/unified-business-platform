@@ -134,7 +134,7 @@ class RoomRun:
         ):
             self._start(turn)
         self._read_ahead(speaker_id)
-        if self.speech.barge_ready(self.cutter.talking_s()):
+        if self.speech.barge_ready(self.cutter.voiced_s()):
             self.speech.barge_in()  # a person is talking over pi: pi stops
         elif self.cutter.nod_ready(speaker_id) and len(self._tasks) < MAX_PENDING:
             task = asyncio.ensure_future(self.speech.nod())  # a quiet "mm-hm" while they talk
@@ -147,7 +147,7 @@ class RoomRun:
             self._start(turn)
         for who in list(self.people):
             self._read_ahead(who)
-        if self.speech.barge_ready(self.cutter.talking_s()):
+        if self.speech.barge_ready(self.cutter.voiced_s()):
             self.speech.barge_in()
         self._ticks += 1
         if self._ticks % 10 == 0 and len(self._tasks) < MAX_PENDING:  # every couple of seconds

@@ -86,3 +86,34 @@ async def test_pi_nods_in_urdu_when_the_person_asked_for_urdu() -> None:
 def test_the_voice_is_a_more_human_one_with_a_natural_style() -> None:
     assert room_speech.Settings().voice == "marin"
     assert "real person" in room_speech.STYLE_EN and "real" not in room_speech.STYLE_SOFT.lower()
+
+
+def test_barge_in_counts_voice_not_pauses() -> None:
+    """A person who talks in short bursts with pauses has been in a turn a while, but has not
+    voiced long enough to be talking over pi (LiveKit's min_duration idea, on our own cutter)."""
+    cutter = TurnCutter(sample_rate=RATE)
+    t = talk(cutter, 0.2)  # 0.2 s of voice starts the turn
+    assert cutter.speaking()
+    for _ in range(4):  # a 0.4 s pause (shorter than the turn's end)
+        cutter.feed("g_1", QUIET, t)
+        t += 0.1
+    t = talk(cutter, 0.2, t=t)
+    for _ in range(4):
+        cutter.feed("g_1", QUIET, t)
+        t += 0.1
+    t = talk(cutter, 0.1, t=t)
+    assert cutter.talking_s() >= room_speech.BARGE_S  # elapsed time looks long enough...
+    assert cutter.voiced_s() < room_speech.BARGE_S  # ...but only 0.5 s of it is voice
+    t = talk(cutter, 0.2, t=t)
+    assert cutter.voiced_s() >= room_speech.BARGE_S
+
+
+def test_voiced_time_resets_when_the_turn_ends() -> None:
+    cutter = TurnCutter(sample_rate=RATE)
+    t = talk(cutter, 1.0)
+    for _ in range(12):  # a long silence ends the turn
+        cutter.feed("g_1", QUIET, t)
+        t += 0.1
+    assert not cutter.speaking() and cutter.voiced_s() == 0.0
+    t = talk(cutter, 0.2, t=t)
+    assert cutter.voiced_s() < 0.5  # the new turn does not inherit the old one's voice

@@ -60,6 +60,7 @@ class _Person:
     frames: list[bytes] = field(default_factory=list)  # the turn in progress
     quiet_s: float = 0.0
     length_s: float = 0.0
+    voiced_s: float = 0.0  # time of loud (voiced) frames in this turn: pauses are not counted
     started_at: float = 0.0
     speaking: bool = False
     last_at: float = 0.0  # when the last frame came
@@ -89,6 +90,12 @@ class TurnCutter:
     def talking_s(self) -> float:
         """How long the longest current turn has lasted, in seconds (0 when nobody is talking)."""
         return max((p.length_s for p in self._people.values() if p.speaking), default=0.0)
+
+    def voiced_s(self) -> float:
+        """How much actual voice the most-voiced current turn holds, in seconds. Unlike
+        `talking_s` it does not count the pauses inside a turn, so a person who pauses a lot is
+        not mistaken for someone talking over pi (barge-in uses this one)."""
+        return max((p.voiced_s for p in self._people.values() if p.speaking), default=0.0)
 
     def is_speaking(self, speaker_id: str) -> bool:
         """True while this one person is in the middle of a turn."""
@@ -191,6 +198,8 @@ class TurnCutter:
             return out
         person.frames.append(frame)
         person.length_s += seconds
+        if loud:
+            person.voiced_s += seconds
         person.quiet_s = 0.0 if loud else person.quiet_s + seconds
         if person.quiet_s >= END_SILENCE_S or person.length_s >= MAX_TURN_S:
             turn = self._finish(speaker_id, person, at)
@@ -237,6 +246,7 @@ class TurnCutter:
             person.speaking = True
             person.frames = [f for f, _ in person.pre] + person.held
             person.length_s = person.pre_s + person.loud_s
+            person.voiced_s = person.loud_s
             person.started_at = at - person.length_s
             person.quiet_s = 0.0
             person.pre.clear()
@@ -259,6 +269,7 @@ class TurnCutter:
         person.nod_at_s = 0.0
         person.speaking = False
         person.length_s = 0.0
+        person.voiced_s = 0.0
         person.quiet_s = 0.0
         person.loud_s = 0.0
         return turn if voiced >= MIN_TURN_S else None

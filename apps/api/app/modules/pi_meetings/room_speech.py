@@ -106,7 +106,7 @@ REPAIR_MIN_S = 1.0  # a shorter sound is a cough or a breath, not a sentence
 REPAIR_GAP_S = 20.0
 REPAIR_CAP = 2  # per call
 PACE_LEAD_S = 0.4  # how much audio pi keeps queued ahead of the clock
-BARGE_S = 0.6  # a person must talk this long, without a break, to stop pi; a "hmm" is shorter
+BARGE_S = 0.6  # a person must voice this much (pauses do not count) to stop pi; a "hmm" is shorter
 # pi's first second is not interruptible, and neither is the AI disclosure: a customer's mic that
 # picks pi's own voice up (or a turn already running when pi began) must not cut it off at once
 BARGE_GRACE_S = 1.2
