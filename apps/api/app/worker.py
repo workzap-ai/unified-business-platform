@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.ai.spend_watch import sweep_ai_spend
 from app.core.config import get_settings
 from app.core.database import create_engine
+from app.core.logging import configure_logging
 from app.integrations.jobs import JOBS as INTEGRATION_JOBS
 from app.integrations.jobs import integrations_sweep
 from app.modules.pi.check_in import sweep_check_ins
@@ -83,6 +84,9 @@ JOB_FUNCTIONS: dict[str, Callable[..., Awaitable[Any]]] = {
 
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
+    # The API configures this in its lifespan; without it here the worker's platform logs (the
+    # per-turn "pi turn timing" line among them) were never written as JSON.
+    configure_logging(settings.log_level)
     ctx["settings"] = settings
     ctx["engine"] = create_engine(settings)
     ctx["sessions"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)

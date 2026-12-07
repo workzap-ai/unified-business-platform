@@ -30,7 +30,18 @@ ALLOWED_FIELDS = (
     "conversation_id",
     "agent",
     "tool",
+    # Per-turn timing for pi replies (app.modules.pi.latency.emit): ids, counts and milliseconds.
+    "message_id",
+    "replied",
+    "wall_ms",
+    "model_calls",
+    "prompt_chars",
+    "rewrites",
 )
+
+# Dict-valued fields that are logged as objects, only when every key is a string and every value
+# a number (stage name -> milliseconds). Anything else is dropped, never stringified.
+NUMERIC_MAP_FIELDS = ("stages_ms",)
 
 
 class JsonFormatter(logging.Formatter):
@@ -47,6 +58,13 @@ class JsonFormatter(logging.Formatter):
                 payload[key] = value
             elif value is not None:
                 payload[key] = str(value)
+        for key in NUMERIC_MAP_FIELDS:
+            mapping = getattr(record, key, None)
+            if isinstance(mapping, dict) and all(
+                isinstance(k, str) and isinstance(v, int | float) and not isinstance(v, bool)
+                for k, v in mapping.items()
+            ):
+                payload[key] = mapping
         return json.dumps(payload)
 
 

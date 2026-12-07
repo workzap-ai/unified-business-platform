@@ -2187,7 +2187,8 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
     with latency.stage("enqueue_send"):
         await enqueue_sends(ctx, outbound)
     latency.emit(
-        logger,
+        # Under "platform" so the JSON handler (configure_logging) writes it; `logger` is not.
+        logging.getLogger("platform.pi.latency"),
         conversation_id=str(conversation.id),
         message_id=str(message_id),
         replied=bool(outbound),
