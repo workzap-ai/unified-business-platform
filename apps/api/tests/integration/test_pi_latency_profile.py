@@ -20,6 +20,14 @@ from app.modules.pi import latency
 
 pytestmark = pytest.mark.integration
 
+# Budgets (T-103, audit P4). MEASURED 2026-12-07 on origin/main bcc3ca82 with the stub model, twice,
+# disposable DB: 1014 and 1011 SQL statements for the five turns below (about 202 a turn) and a
+# largest prompt of 100,014 characters (spec_guidance alone is 46,096). Each budget is the
+# measurement plus about 10%: a change that adds round trips or grows the prompt past it must say so
+# here, in the commit, on purpose. Wall time is not budgeted (it depends on the machine).
+SQL_STATEMENT_BUDGET = 1120
+PROMPT_CHARS_BUDGET = 110_000
+
 OPENING = "Hi, I'm pi, an AI from Workzap."
 MESSAGES = [
     "Hi",
@@ -69,7 +77,11 @@ async def test_profile_a_brain_turn(api, business_db, monkeypatch, caplog, capsy
     prompts = adaptive(monkeypatch, scripted_turn)
     pi = await workspace(api, business_db)
     await turn_on(api)
-    caplog.set_level(logging.INFO, logger="app.modules.pi.runtime")
+    # The line is logged under "platform" (T-102). That logger does not propagate once the API has
+    # configured it, so the capture handler goes on it directly.
+    timing_logger = logging.getLogger("platform.pi.latency")
+    timing_logger.setLevel(logging.INFO)
+    timing_logger.addHandler(caplog.handler)
     profile = Profile()
     event.listen(Engine, "before_cursor_execute", profile)
     try:
@@ -77,8 +89,16 @@ async def test_profile_a_brain_turn(api, business_db, monkeypatch, caplog, capsy
             await say(pi, text, f"lat-{i}")
     finally:
         event.remove(Engine, "before_cursor_execute", profile)
+        timing_logger.removeHandler(caplog.handler)
     lines = [r for r in caplog.records if r.getMessage() == "pi turn timing"]
     assert len(lines) == len(MESSAGES)
+    assert profile.total <= SQL_STATEMENT_BUDGET, (
+        f"{profile.total} SQL statements for {len(MESSAGES)} turns, budget {SQL_STATEMENT_BUDGET}"
+    )
+    largest_prompt = max(r.prompt_chars for r in lines)
+    assert largest_prompt <= PROMPT_CHARS_BUDGET, (
+        f"largest prompt {largest_prompt} characters, budget {PROMPT_CHARS_BUDGET}"
+    )
     with capsys.disabled():
         print()
         for r in lines:
