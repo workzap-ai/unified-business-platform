@@ -139,6 +139,7 @@ from app.modules.sales.routes import router as sales_router
 from app.modules.tenants.organization_routes import router as organization_router
 from app.modules.tenants.routes import router as tenant_router
 from app.modules.workspace_agent.routes import router as workspace_agent_router
+from app.shared import error_tracking
 from app.workflows.routes import router as workflows_router
 
 ROUTERS = [
@@ -349,6 +350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(config.log_level)
+        error_tracking.init("pi-api")  # off unless SENTRY_DSN is set; exception types only
         engine = create_engine(config)
         redis = Redis.from_url(
             config.redis_url.get_secret_value(),

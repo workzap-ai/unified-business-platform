@@ -82,3 +82,45 @@ async def test_worker_startup_configures_json_logging(monkeypatch):
     platform.handlers = []
     await worker.startup({})
     assert any(isinstance(h.formatter, JsonFormatter) for h in platform.handlers)
+
+
+@pytest.mark.asyncio
+async def test_worker_and_api_start_error_tracking_by_service_name(monkeypatch, settings):
+    """T-111 (audit S9): both processes ask for error tracking, which stays off without a DSN."""
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+    from app.shared import error_tracking
+
+    started: list[str] = []
+    monkeypatch.setattr(error_tracking, "init", lambda service: started.append(service) or False)
+    with TestClient(create_app(settings)):
+        pass
+    assert started == ["pi-api"]
+
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@127.0.0.1:1/none")
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
+    get_settings.cache_clear()
+    try:
+        import app.worker as worker
+    finally:
+        get_settings.cache_clear()
+    monkeypatch.setattr(worker, "get_settings", lambda: MagicMock(log_level="INFO"))
+    monkeypatch.setattr(worker, "create_engine", MagicMock())
+    monkeypatch.setattr(worker, "async_sessionmaker", MagicMock())
+    monkeypatch.setattr(worker, "on_job_start", AsyncMock())
+    await worker.startup({})
+    assert started == ["pi-api", "pi-worker"]
+
+
+def test_no_event_is_sent_without_a_dsn(monkeypatch):
+    import sys
+
+    from app.shared import error_tracking
+
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    monkeypatch.delitem(sys.modules, "sentry_sdk", raising=False)
+    assert error_tracking.init("pi-api") is False
+    assert "sentry_sdk" not in sys.modules  # not even imported

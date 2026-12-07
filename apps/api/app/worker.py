@@ -36,6 +36,7 @@ from app.modules.pi_saas.team_alerts import remind_due as remind_team_due
 from app.modules.pi_saas.team_alerts import send_team_alert
 from app.modules.pi_saas.team_board import sweep as sweep_team_board
 from app.modules.pi_saas.template_sends import sweep_template_sends
+from app.shared import error_tracking
 
 
 async def health_probe(ctx: dict[str, Any]) -> str:
@@ -87,6 +88,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     # The API configures this in its lifespan; without it here the worker's platform logs (the
     # per-turn "pi turn timing" line among them) were never written as JSON.
     configure_logging(settings.log_level)
+    error_tracking.init("pi-worker")  # off unless SENTRY_DSN is set; exception types only
     ctx["settings"] = settings
     ctx["engine"] = create_engine(settings)
     ctx["sessions"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
