@@ -1522,6 +1522,7 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
             # Links the customer sent (a YouTube video, a website): read them first so
             # pi answers about what they show instead of promising to look later.
             from app.integrations.http import OutboundClient
+            from app.modules.pi import research
             from app.modules.pi.links import links_in, read_links
 
             if links_in(body):
@@ -1534,6 +1535,7 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
                     body,
                     conversation_id,
                     alias=str(policy.ai_config.get("router_alias", "fast")),
+                    provenance=research.enabled(policy.response_rules),
                 )
                 message.media = {**message.media, "links": links}
                 await session.commit()
