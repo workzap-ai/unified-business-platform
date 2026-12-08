@@ -4943,7 +4943,12 @@ async def prepare_context(
                 )
                 else {}
             ),
-            "conversation_summary": conversation.summary or "",
+            # an old summary, written before the third-party protection, is cleaned on the way out
+            "conversation_summary": (
+                clean_summary(conversation.summary or "")
+                if flow.brain_mode(policy.response_rules)
+                else conversation.summary or ""
+            ),
             "history": [
                 {
                     "role": m.sender_type,
@@ -7621,7 +7626,10 @@ async def save_service_turn(
         "meeting_requested": turn.meeting_requested or bool(previous.get("meeting_requested")),
         "meeting": merged_meeting(previous.get("meeting") or {}, turn),
         "customer_profile": merge_profile(
-            previous.get("customer_profile"), turn.customer_profile.model_dump()
+            previous.get("customer_profile"),
+            safe_profile(turn.customer_profile.model_dump())
+            if flow.brain_mode(policy.response_rules)
+            else turn.customer_profile.model_dump(),
         ),
     }
     await guarded(
@@ -7904,6 +7912,15 @@ def project_requirements(
     if project.budget.strip():
         fields["customer_budget"] = project.budget.strip()
     return fields
+
+
+def safe_profile(new: dict[str, Any]) -> dict[str, Any]:
+    """Brain mode: the model-extracted name goes through the same gate as the memory block, so a
+    third party introduced by a role ("my wife Sara") is not saved as the customer's name."""
+    if not isinstance(new.get("name"), str):
+        return new
+    kept = memory_block.clean_value("name", new["name"])
+    return {**new, "name": kept or ""}
 
 
 def merge_profile(previous: Any, new: dict[str, Any]) -> dict[str, str]:

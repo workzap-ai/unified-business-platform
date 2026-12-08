@@ -4,12 +4,13 @@ writer takes a per-customer lock so two turns of one customer cannot both write 
 Run on the disposable DB (`. ../../scripts/pi-test-env.sh`)."""
 
 import hashlib
+import json
 import os
 
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import create_async_engine
-from test_pi_brain_memory import said_turn
+from test_pi_brain_memory import contexts_of, said_turn
 from test_pi_brain_problems import adaptive, say, workspace
 
 from app.modules.pi import memory_block
@@ -83,4 +84,26 @@ async def test_the_profile_writer_holds_a_per_customer_lock_until_the_transactio
     finally:
         await engine.dispose()
     assert got is False
+    await pi.close()
+
+
+async def test_an_old_summary_and_an_old_profile_row_are_cleaned_on_their_way_back_to_the_model(
+    api, business_db, monkeypatch
+):
+    prompts = adaptive(monkeypatch, said_turn)
+    pi = await workspace(api, business_db)
+    await say(pi, "I run a bakery in Lahore, my name is Ayesha", "old-1")
+    conversation = await pi.conversation()
+    # rows written before the third-party protection existed
+    conversation.summary = "Their brother Imran manages the second shop."
+    business_db.add(
+        row(pi.scope(), conversation.customer_id, "goal: my uncle Bilal should take over")
+    )
+    await business_db.flush()
+
+    await say(pi, "stock runs out on weekends", "old-2")
+
+    last = contexts_of(prompts)[-1]
+    assert "Imran" not in last["conversation_summary"]
+    assert "Bilal" not in json.dumps(last["what_i_know"], ensure_ascii=False)
     await pi.close()

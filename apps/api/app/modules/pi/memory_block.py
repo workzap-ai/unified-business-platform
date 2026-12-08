@@ -64,7 +64,25 @@ PREFERENCES = ("language", "voice_notes")
 # business_name, role, location, website) are the owner's own words and stay as they said
 # them: `third_party.protect` would turn "Mr Khan" into "a person" and "Boss Burgers" into
 # "Boss".
-THIRD_PARTY_KEYS = frozenset({"goal", "current_tools", "channels", "business_type"})
+THIRD_PARTY_KEYS = frozenset({"goal", "current_tools", "channels", "business_type", "role"})
+
+
+# A bare title and a name ("Dr Ahmed", "Mrs Khan"): how people give their own name. Anything
+# introduced by a role word ("my wife Sara", "patient Ayesha Khan", "manager Bilal") is not
+# matched, so the redactor still reduces it to the role.
+OWN_TITLED_NAME = re.compile(
+    r"^(?:Dr|Prof|Mr|Mrs|Ms|Miss|Sir|Madam)\.?\s+"
+    r"[A-Z][A-Za-z'\-]+(?:\s+[A-Z][A-Za-z'\-]+)?$"
+)
+
+
+def read_value(key: str, value: str) -> str:
+    """A stored fact as it goes back to the model. Rows written before the write-side
+    protection (T-212) may still hold a third party's name in a free-text value, so the same
+    protection runs on the way out; the owner's identity keys come back as stored."""
+    return third_party.protect(value) if key in THIRD_PARTY_KEYS else value
+
+
 LABELS = {
     "name": "your name",
     "role": "your role",
@@ -141,8 +159,26 @@ def clean_value(
     redacted = safety.redact_pii(text)
     if UNSAFE & set(redacted.kinds):
         return None
+    # The owner's own name is theirs to give: a bare title and name on the `name` key
+    # ("Dr Ahmed") stays as said instead of becoming "the doctor". A name introduced by a role
+    # word ("my wife Sara", "patient Ayesha Khan") is someone else, not the owner: it is
+    # dropped (not stored, no re-ask: the fact is marked asked) instead of storing the name or a
+    # bare role as theirs.
+    own_name = (
+        key == "name"
+        and set(redacted.kinds) <= {safety.Pii.NAME}
+        and bool(OWN_TITLED_NAME.match(text))
+    )
+    if (
+        key == "name"
+        and not own_name
+        and (redacted.text != text or third_party.protect(text) != text)
+    ):
+        return None
+    kept = text if own_name else redacted.text
     # a role, never a third party's name, in free text that is read back every turn
-    kept = third_party.protect(redacted.text) if key in THIRD_PARTY_KEYS else redacted.text
+    if key in THIRD_PARTY_KEYS:
+        kept = third_party.protect(kept)
     text = " ".join(kept.split())
     if not text or (PLACEHOLDER.search(text) and not numeric):
         return None
@@ -250,7 +286,7 @@ async def load(
             continue
         key, value = parsed
         if row.kind == "context" and key in FACT_CAP:
-            known.facts[key] = value
+            known.facts[key] = read_value(key, value)
         elif row.kind == "preference" and key in PREFERENCES:
             known.prefs[key] = value
     if (
@@ -282,7 +318,7 @@ async def load(
         for row in peers:
             parsed = parse_row(row.content)
             if parsed and parsed[0] in BUSINESS_KEYS:
-                known.facts.setdefault(parsed[0], parsed[1])
+                known.facts.setdefault(parsed[0], read_value(parsed[0], parsed[1]))
     previous = await session.execute(
         select(PiConversation.last_message_at, PiConversation.summary)
         .where(
@@ -305,7 +341,7 @@ async def load(
 
 def _last_time(summary: str) -> str:
     """The first sentence or two of the last visit's summary, redacted: where we left off."""
-    text = safety.redact_pii(" ".join(summary.split())).text
+    text = third_party.protect(safety.redact_pii(" ".join(summary.split())).text)
     if not text or text == "[deleted at the customer's request]":
         return ""
     cut = text[:140]
