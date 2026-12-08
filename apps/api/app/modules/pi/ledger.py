@@ -104,12 +104,26 @@ META = re.compile(
     re.IGNORECASE,
 )
 # Keys whose value could be a person's or a firm's name: only generic words and known tools pass.
-NAME_RISK = frozenset({"supply_source", "accounting_tool", "delivery"})
+NAME_RISK = frozenset(
+    {"supply_source", "accounting_tool", "delivery", "pos_tool", "payment_methods"}
+)
 KNOWN_NAMES = frozenset(
     {"excel", "tally", "quickbooks", "shopify", "whatsapp", "daraz", "facebook", "instagram"}
     | {"google", "sheets", "word", "easypaisa", "jazzcash", "sadapay", "nayapay", "tcs"}
     | {"leopards", "trax", "bykea", "foodpanda", "odoo", "zoho", "xero", "sap", "loyverse"}
     | {"square", "clover", "lightspeed", "cod", "pos", "bank", "cash", "wave", "freshbooks"}
+)
+# Role words a supplier, accounting or delivery value may be made of; anything else may be a name.
+ROLE_WORDS = frozenset(
+    {"my", "our", "the", "a", "an", "and", "or", "of", "own", "local", "main", "online", "manual"}
+    | {"wholesale", "wholesaler", "retail", "market", "supplier", "vendor", "factory", "importer"}
+    | {"manufacturer", "distributor", "dealer", "warehouse", "farm", "mill", "shop", "store"}
+    | {"accountant", "bookkeeper", "ledger", "notebook", "register", "book", "books", "app"}
+    | {"software", "spreadsheet", "paper", "rider", "riders", "courier", "driver", "delivery"}
+    | {"home", "pickup", "pick", "up", "bike", "van", "truck", "post", "postal"}
+    | {"system", "billing", "till", "machine", "terminal", "card", "cards", "credit", "debit"}
+    | {"sheet", "sheets", "file", "files", "tool", "program", "pos", "register", "tracker"}
+    | {"transfer", "wallet", "wallets", "mobile", "payment", "payments", "online", "banking"}
 )
 NEGATION = re.compile(
     r"\b(?:don'?t|do\s+not|doesn'?t|did\s+not|didn'?t|no(?!\.)|not|never|without|nahi|nahin|nhi)\b|"
@@ -135,19 +149,22 @@ FUTURE_ASK = re.compile(
 
 # A wish, a plan or a question from the owner is not a fact about the business.
 WISH = re.compile(
-    r"\b(?:planning|plan\s+to|want\s+to|wanna|going\s+to|will|would\s+like|hope\s+to|"
-    r"thinking\s+(?:of|about)|hire|hiring|expand|soon|can\s+you|could\s+you|kya|chahta|chahti|"
-    r"chahte|karna\s+hai|banana\s+hai)\b|[?؟]",
+    r"\b(?:planning|plan\s+to|want|wants|wanna|wish|going\s+to|will|would\s+like|i'?d\s+like|hope\s+to|thinking\s+(?:of|about)|looking\s+for|interested\s+in|need|needs|needed|if\s+i\s+had|hire|hiring|expand|soon|can\s+you|could\s+you|kya|chahta|chahti|chahte|chahiye|karna\s+hai|karni\s+hai|banana\s+hai|lena\s+hai|dena\s+hai|agar)\b|[?؟]",
     re.IGNORECASE,
 )
 # Words the owner put after a person cue ("my cousin Usman", "made by Usman", "named Usman") or
 # before "se/ka/ki/ke" ("ahmed se"): someone's name, whatever its case.
 _AFTER_CUE = re.compile(
     r"\b(?:cousin|brother|sister|uncle|aunty|friend|neighbou?r|partner|wife|husband|son|daughter|"
-    r"named|called|by|mr|mrs|ms)\s+([^\W\d_]{2,})",
+    r"named|called|by|from|with|through|via|accountant|rider|driver|supplier|wholesaler|mr|mrs|ms)\s+([^\W\d_]{2,})",
     re.IGNORECASE,
 )
 _BEFORE_SE = re.compile(r"\b([^\W\d_]{2,})\s+(?:se|ka|ki|ke|wala|wali)\b", re.IGNORECASE)
+
+
+def _sentences(text: str) -> list[str]:
+    """Sentences of a message. A full stop inside a number ("2.5 lakh") does not end one."""
+    return [x for x in re.split(r"(?<=[.!?;؟])\s+|\n+", text) if x.strip()]
 
 
 def _plain(text: str) -> str:
@@ -200,9 +217,9 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     if len(re.sub(r"\D", "", cleaned)) > MAX_DIGITS:
         return None  # a card, an account or a phone number, however it is grouped
     if key in NAME_RISK and any(
-        w.casefold() not in KNOWN_NAMES for w in re.findall(r"\b[A-Z][a-z]{2,}\b", cleaned)
+        w.casefold() not in KNOWN_NAMES | ROLE_WORDS for w in re.findall(r"[^\W\d_]+", cleaned)
     ):
-        return None  # a capitalised word that is not a known tool may be someone's name
+        return None  # a word that is neither a role nor a known tool may be someone's name
     said = _plain(owner_text)
     mine = _plain(cleaned)
     numbers = _NUMBER.findall(mine)
@@ -243,7 +260,7 @@ def _is_wish(numbers: list[str], words: list[str], owner_text: str) -> bool:
     """The sentence that holds the value is a plan, a wish or a question ("I want to hire 20
     staff", "can you connect to Shopify?"): nothing the owner has today."""
     first = _stem(words[0]) if words else ""
-    for sentence in re.split(r"(?<=[.!?;" + chr(10) + r"؟])\s*", owner_text):
+    for sentence in _sentences(owner_text):
         plain = _plain(sentence)
         holds = (numbers and set(numbers) & set(_NUMBER.findall(plain))) or (
             first and first in {_stem(w) for w in _WORD.findall(plain)}
@@ -255,7 +272,7 @@ def _is_wish(numbers: list[str], words: list[str], owner_text: str) -> bool:
 
 def _number_negated(numbers: list[str], said: str) -> bool:
     """The number sits in a sentence that says no or never ("I don't have 20 staff")."""
-    for sentence in re.split(r"[.!?;" + chr(10) + "]+", said):
+    for sentence in _sentences(said):
         if NEGATION.search(sentence) and set(numbers) & set(_NUMBER.findall(sentence)):
             return True
     return False
@@ -265,7 +282,7 @@ def _negated(words: list[str], said: str) -> bool:
     """The first word of the value sits in a sentence of the owner's message that says no or never
     ("I don't use a POS system"): the fact would be the opposite of what they said."""
     first = _stem(words[0])
-    for sentence in re.split(r"[.!?;" + chr(10) + "]+", said):
+    for sentence in _sentences(said):
         if first in {_stem(w) for w in _WORD.findall(sentence)} and NEGATION.search(sentence):
             return True
     return False

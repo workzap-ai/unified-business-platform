@@ -360,3 +360,43 @@ def test_a_wish_a_plan_or_a_question_is_not_a_stated_fact(key, value, said) -> N
 def test_a_plain_statement_still_passes_after_the_wish_and_name_guards() -> None:
     assert ledger.accept("shops", "3 shops", "I have 3 shops in Lahore") == "3 shops"
     assert ledger.accept("pos_tool", "Shopify", "we use Shopify at the till") == "Shopify"
+
+
+# --- fourth review round (2026-12-08) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("supply_source", "usman traders", "i get all my stock from usman traders"),
+        ("accounting_tool", "accountant hamza", "my accountant hamza keeps my books"),
+        ("delivery", "rider ali", "i use rider ali for delivery"),
+        ("pos_tool", "ahmed software", "we use ahmed software at the till"),
+    ],
+)
+def test_a_name_in_lower_case_is_not_stored_even_without_a_person_cue(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("staff_count", "20", "I need 20 more staff"),
+        ("pos_tool", "POS", "I want a POS system"),
+        ("staff_count", "20 staff", "mujhe 20 staff chahiye"),
+        ("stock_value", "2.5 million", "I want to buy stock worth 2.5 million"),
+    ],
+)
+def test_a_need_or_a_wish_is_not_a_stated_fact(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+def test_a_decimal_does_not_split_the_sentence_that_says_no() -> None:
+    assert ledger.accept("stock_value", "2.5 lakh", "I don't have 2.5 lakh in stock") is None
+
+
+def test_generic_supply_and_delivery_values_still_pass() -> None:
+    assert ledger.accept(
+        "supply_source", "wholesale market", "I buy from the wholesale market"
+    ) == ("wholesale market")
+    assert ledger.accept("delivery", "own riders", "we deliver with our own riders") == "own riders"
