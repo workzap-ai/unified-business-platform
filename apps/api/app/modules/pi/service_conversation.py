@@ -4791,10 +4791,12 @@ async def prepare_context(
         and flow.brain_mode(policy.response_rules)
         and conversation.customer_id is not None
     ):
+        stated_facts = await latency.timed(
+            "ctx.stated_facts", ledger.load_safely(session, scope, conversation.customer_id)
+        )
         stated_block = ledger.build(
-            await latency.timed(
-                "ctx.stated_facts", ledger.load_safely(session, scope, conversation.customer_id)
-            )
+            stated_facts,
+            await ledger.earlier_safely(session, scope, conversation.customer_id, stated_facts),
         )
     reference_note = (
         reference.hint(reference.resolve(message.body or "", noted))

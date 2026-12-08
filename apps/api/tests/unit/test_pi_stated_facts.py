@@ -439,3 +439,19 @@ def test_a_money_word_keeps_a_long_amount() -> None:
         ledger.accept("monthly_sales", "250000", "monthly sales are around Rs 250000") == "250000"
     )
     assert ledger.accept("monthly_sales", "2.5 lakh", "monthly sales 2.5 lakh") == "2.5 lakh"
+
+
+def test_a_changed_amount_is_shown_with_the_value_it_replaced() -> None:
+    when = datetime(2026, 12, 8, tzinfo=UTC)
+    block = ledger.build({"shops": ("5", when)}, {"shops": "4"})
+    assert block == {"shops": "5 (2026-12-08; earlier said 4)"}
+    assert ledger.build({"shops": ("5", when)}) == {"shops": "5 (2026-12-08)"}
+
+
+def test_only_two_different_plain_numbers_contradict() -> None:
+    assert ledger._differs("4", "5")
+    assert ledger._differs("1,50,000", "2,00,000")
+    assert not ledger._differs("4", "4.0")
+    assert not ledger._differs("four", "5")
+    assert not ledger._differs("4 shops", "5")
+    assert "earlier said" in ledger.SYSTEM_LINE and "one short question" in ledger.SYSTEM_LINE

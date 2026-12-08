@@ -166,3 +166,23 @@ async def test_the_profile_load_ignores_ledger_rows_even_when_there_are_many(
     assert known.facts.get("name") == "Ayesha"
     assert not any(k.startswith(ledger.ROW_PREFIX) for k in known.facts)
     await pi.close()
+
+
+async def test_a_recent_change_of_an_amount_shows_the_earlier_value_and_old_ones_do_not(
+    api, business_db, monkeypatch
+):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    now = datetime.now(UTC)
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4", "pos_tool": "Excel"}, None)
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "5", "pos_tool": "Tally"}, None)
+    await business_db.commit()
+    found = await ledger.load(business_db, scope, customer_id)
+    assert await ledger.earlier_values(business_db, scope, customer_id, found, now) == {
+        "shops": "4"
+    }
+    assert "earlier said 4" in ledger.build(found, {"shops": "4"})["shops"]
+    later = now + timedelta(days=ledger.CHANGE_DAYS + 1)  # no longer news: just the current fact
+    assert await ledger.earlier_values(business_db, scope, customer_id, found, later) == {}
+    await pi.close()
