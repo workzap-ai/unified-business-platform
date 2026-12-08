@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.modules.pi import learning_rules as r
 
 
@@ -103,3 +105,59 @@ def test_a_staff_correction_counts_five_times_but_cannot_admit_a_term_alone():
     assert r.lexicon_terms(staff) == {"udhaar": "cash_collections"}  # 10 of 11 is 91%
     lone = [("udhaar", "b0", "cash_collections", 5)]
     assert r.lexicon_terms(lone) == {}  # one business, however it is weighted
+
+
+@pytest.mark.parametrize(
+    ("guard", "rise"),
+    [("drop_off", 0.08), ("repeat_question", 0.04), ("frustration", 0.03), ("asked_human", 0.03)],
+)
+def test_a_change_that_wins_reward_by_these_harms_is_rolled_back(guard, rise):
+    """Reward hacking guard: shorter, evasive or repetitive replies must not be promoted."""
+    gamed = r.Rates(conversations=900, reward=2.0, **{guard: rise})
+    assert r.breached(CONTROL, gamed) == [guard]
+    assert r.canary_decision(CONTROL, gamed) == "rollback"
+
+
+@pytest.mark.parametrize("guard", ["drop_off", "repeat_question", "frustration", "asked_human"])
+def test_a_small_rise_inside_the_margin_is_not_a_breach(guard):
+    margin = r.GUARDRAIL_MARGIN[guard]
+    within = r.Rates(conversations=400, reward=1.2, **{guard: margin})
+    assert guard not in r.breached(CONTROL, within)
+    assert r.canary_decision(CONTROL, within) == "promote"
+
+
+def test_every_negative_behaviour_signal_of_the_base_reward_has_a_guardrail():
+    """The signals of the person's behaviour (not the idea-specific ones) all have a guardrail,
+    apart from the one that is only a mild nudge (short_neutral is 0, never negative)."""
+    names = {"asked_human_because_of_pi": "asked_human"}
+    behaviour = [
+        "correction",
+        "confusion",
+        "repeat_question",
+        "drop_off",
+        "frustration",
+        "asked_human_because_of_pi",
+        "opt_out",
+        "complaint",
+        "rule_break",
+    ]
+    from app.modules.pi import learning
+
+    assert all(learning.REWARDS[n] < 0 for n in behaviour)
+    assert {names.get(n, n) for n in behaviour} <= set(r.GUARDRAIL_MARGIN)
+
+
+def test_the_canary_and_the_tuning_rates_read_the_four_new_signals():
+    from types import SimpleNamespace
+
+    from app.modules.pi import learning_canary
+
+    rows = [
+        SimpleNamespace(conversation_id=i, reward=0, signals=s)
+        for i, s in enumerate(
+            [["drop_off"], ["repeat_question"], ["frustration"], ["asked_human_because_of_pi"]]
+        )
+    ]
+    rates = learning_canary.rates(rows)
+    assert (rates.drop_off, rates.repeat_question) == (0.25, 0.25)
+    assert (rates.frustration, rates.asked_human) == (0.25, 0.25)

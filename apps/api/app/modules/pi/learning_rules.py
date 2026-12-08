@@ -108,6 +108,12 @@ class Rates:
     complaint: float = 0.0
     confusion: float = 0.0
     correction: float = 0.0
+    # Guards against reward hacking: a change must not win by making pi shorter, evasive or
+    # repetitive, so these rates may not rise either (owner approved, spec 8.5 list widened).
+    drop_off: float = 0.0
+    repeat_question: float = 0.0
+    frustration: float = 0.0
+    asked_human: float = 0.0  # the signal asked_human_because_of_pi
 
 
 GUARDRAIL_MARGIN = {  # how far above the control a rate may rise before the change is rolled back
@@ -116,6 +122,10 @@ GUARDRAIL_MARGIN = {  # how far above the control a rate may rise before the cha
     "complaint": 0.005,
     "confusion": 0.02,
     "correction": 0.02,
+    "drop_off": 0.05,  # the noisiest signal: people leave for many reasons
+    "repeat_question": 0.02,
+    "frustration": 0.01,
+    "asked_human": 0.01,
 }
 
 

@@ -49,6 +49,10 @@ def rates(rows: list[PiExperience]) -> learning_rules.Rates:
         confusion=share("confusion"),
         correction=share("correction"),
         rule_break=share("rule_break"),
+        drop_off=share("drop_off"),
+        repeat_question=share("repeat_question"),
+        frustration=share("frustration"),
+        asked_human=share("asked_human_because_of_pi"),
     )
 
 
