@@ -41,7 +41,7 @@ ALLOWED_FIELDS = (
 
 # Dict-valued fields that are logged as objects, only when every key is a string and every value
 # a number (stage name -> milliseconds). Anything else is dropped, never stringified.
-NUMERIC_MAP_FIELDS = ("stages_ms",)
+NUMERIC_MAP_FIELDS = ("stages_ms", "quality")  # quality: signal name -> count (latency.py)
 
 
 class JsonFormatter(logging.Formatter):

@@ -61,3 +61,18 @@ def test_a_refused_fact_is_counted_and_an_accepted_one_is_not(caplog) -> None:
     kept = ledger.accepted(found, "I have 3 shops in Lahore")
     assert kept == {"shops": "3 shops"}
     assert _emitted(caplog) == {"ledger_rejected": 1}
+
+
+def test_the_quality_counts_reach_the_json_log_line() -> None:
+    import json
+
+    from app.core.logging import JsonFormatter
+
+    record = logging.LogRecord("platform", logging.INFO, __file__, 1, "pi turn timing", None, None)
+    record.quality = {"correction": 1, "repeated_question": 2}  # type: ignore[attr-defined]
+    assert json.loads(JsonFormatter().format(record))["quality"] == {
+        "correction": 1,
+        "repeated_question": 2,
+    }
+    record.quality = {"correction": "Mohammed Ali"}  # type: ignore[attr-defined]
+    assert "quality" not in json.loads(JsonFormatter().format(record))  # text is never logged
