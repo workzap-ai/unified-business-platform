@@ -96,7 +96,7 @@ NON_PROMPT_MODULES: dict[str, str] = {
             "brain_health_routes.py "
             "brain_learning_routes.py brain_moderation_routes.py "
             "business_profile_routes.py inbox_routes.py kapso_routes.py "
-            "open_items_routes.py solution_routes.py "
+            "open_items_routes.py research_watch_routes.py solution_routes.py "
             "staff_review_routes.py"
         ).split(),
         _R_ROUTES,

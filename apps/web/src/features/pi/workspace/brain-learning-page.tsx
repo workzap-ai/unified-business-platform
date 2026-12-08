@@ -16,6 +16,7 @@ import { EmptyState, ErrorState } from "@/components/app/states";
 import { useScopedMutation, useScopedQuery } from "@/hooks/use-scoped";
 import { useUrlState } from "@/hooks/use-url-state";
 import { SolutionsTab } from "./brain-solutions-tab";
+import { WatchTab } from "./brain-watch-tab";
 import {
   brainLearningService,
   type LearnedPack,
@@ -31,6 +32,7 @@ const TABS = [
   { key: "lessons", label: "Teach pi" },
   { key: "packs", label: "Industry packs" },
   { key: "solutions", label: "Solutions" },
+  { key: "watch", label: "Research watch" },
   { key: "changes", label: "Changes" },
 ] as const;
 
@@ -85,6 +87,7 @@ function BrainLearningView() {
       {tab === "lessons" && <Lessons />}
       {tab === "packs" && <Packs />}
       {tab === "solutions" && <SolutionsTab />}
+      {tab === "watch" && <WatchTab />}
       {tab === "changes" && <Changes />}
     </PageShell>
   );
