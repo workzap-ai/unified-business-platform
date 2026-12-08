@@ -72,6 +72,7 @@ from app.modules.pi import (
     problem_fields,
     problems,
     quote_facts,
+    reference,
     rejection_same_turn,
     reply_gates,
     reply_layout,
@@ -1251,6 +1252,7 @@ def system_for(context: dict[str, Any]) -> str:
             + (owner_asks.SUGGEST_RULE if context.get("suggest_asked") else "")
             + (memory_block.SYSTEM_LINE if context.get("what_i_know") else "")
             + (ledger.SYSTEM_LINE if context.get("stated_facts") else "")
+            + (reference.SYSTEM_LINE if context.get("reference_hint") else "")
             + think_prompt.block(context)
         )
         return prompt
@@ -4794,6 +4796,11 @@ async def prepare_context(
                 "ctx.stated_facts", ledger.load_safely(session, scope, conversation.customer_id)
             )
         )
+    reference_note = (
+        reference.hint(reference.resolve(message.body or "", noted))
+        if reference.enabled(policy.response_rules) and flow.brain_mode(policy.response_rules)
+        else ""
+    )
     industry = await latency.timed(
         "ctx.industry",
         industry_context_for(
@@ -4857,6 +4864,7 @@ async def prepare_context(
             # First, so its place in the prompt never moves.
             **({"what_i_know": known_block} if known_block else {}),
             **({"stated_facts": stated_block} if stated_block else {}),
+            **({"reference_hint": reference_note} if reference_note else {}),
             **industry,
             **solution_lint_context(industry, policy, conversation),
             **brain,

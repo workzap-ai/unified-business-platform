@@ -76,6 +76,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_ground_figures",
                 "stated_facts",
                 "small_talk",
+                "reference_hints",
             }
             ensure(isinstance(brain, dict) and set(brain) <= {*TUNABLES, *flags})
             ensure(type(brain.get("learning_frozen", True)) is bool)
@@ -132,6 +133,7 @@ def validate_section(section: str, value: Any) -> None:
             ensure(type(brain.get("list_guard", False)) is bool)  # B1: no list item dropped, opt-in
             ensure(type(brain.get("stated_facts", False)) is bool)  # B6 S6 ledger, opt-in
             ensure(type(brain.get("small_talk", False)) is bool)  # spec 2.0.1 small talk, opt-in
+            ensure(type(brain.get("reference_hints", False)) is bool)  # "that project", opt-in
             ensure(all(type(v) is int for k, v in brain.items() if k not in flags))
             served = brain.get("served_industries", [])  # regulated trades Workzap serves (7.N)
             ensure(isinstance(served, list) and set(served) <= set(REGULATED_TRADES))
