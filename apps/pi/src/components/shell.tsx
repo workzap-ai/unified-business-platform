@@ -206,7 +206,7 @@ function VerifyEmailBanner({ email }: { email: string }) {
       </span>
       <button
         type="button"
-        className="shrink-0 font-medium underline-offset-2 hover:underline disabled:opacity-60"
+        className="inline-flex min-h-6 shrink-0 items-center px-1 font-medium underline-offset-2 hover:underline disabled:opacity-60"
         onClick={() => resend.mutate()}
         disabled={resend.isPending}
       >
@@ -214,7 +214,7 @@ function VerifyEmailBanner({ email }: { email: string }) {
       </button>
       <button
         type="button"
-        className="shrink-0 underline-offset-2 hover:underline"
+        className="inline-flex min-h-6 shrink-0 items-center px-1 underline-offset-2 hover:underline"
         onClick={() => setDismissed(true)}
       >
         Dismiss

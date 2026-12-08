@@ -385,7 +385,7 @@ export function ForgotPasswordForm() {
       <p className="mt-6 text-center text-sm text-muted-foreground">
         <Link
           href="/sign-in"
-          className="font-medium text-accent hover:underline"
+          className="inline-flex min-h-6 items-center font-medium text-accent hover:underline"
         >
           Back to sign in
         </Link>
@@ -410,7 +410,7 @@ export function ResetPasswordForm() {
         <p className="mt-6 text-center text-sm text-muted-foreground">
           <Link
             href="/forgot-password"
-            className="font-medium text-accent hover:underline"
+            className="inline-flex min-h-6 items-center font-medium text-accent hover:underline"
           >
             Request a new reset link
           </Link>
@@ -506,7 +506,7 @@ export function AcceptInviteForm() {
         <p className="mt-6 text-center text-sm text-muted-foreground">
           <Link
             href="/sign-in"
-            className="font-medium text-accent hover:underline"
+            className="inline-flex min-h-6 items-center font-medium text-accent hover:underline"
           >
             Go to sign in
           </Link>
@@ -626,7 +626,7 @@ export function VerifyEmailForm() {
       <p className="mt-6 text-center text-sm text-muted-foreground">
         <Link
           href={session.data ? "/home" : "/sign-in"}
-          className="font-medium text-accent hover:underline"
+          className="inline-flex min-h-6 items-center font-medium text-accent hover:underline"
         >
           {session.data ? "Continue to pi" : "Go to sign in"}
         </Link>

@@ -284,9 +284,12 @@ export function TeamBoardPage() {
 
   if (!allowed) {
     return (
-      <EmptyState title="No access to the team board">
-        Ask your business owner to give you access to tasks.
-      </EmptyState>
+      <div>
+        <PageHeader title="Team board" />
+        <EmptyState title="No access to the team board">
+          Ask your business owner to give you access to tasks.
+        </EmptyState>
+      </div>
     );
   }
   const data = board.data;

@@ -386,7 +386,7 @@ export function RecentConversations() {
         <h2 className="font-semibold">Latest conversations</h2>
         <Link
           href="/inbox"
-          className="inline-flex items-center gap-1 text-sm font-medium text-accent"
+          className="inline-flex min-h-6 items-center gap-1 text-sm font-medium text-accent"
         >
           See all
           <ArrowRight className="size-3.5 rtl:rotate-180" aria-hidden />

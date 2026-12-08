@@ -50,6 +50,7 @@ export function TeachFromFile() {
             accept={ACCEPT}
             className="sr-only"
             id="teach-file"
+            aria-label="Choose a file to teach pi from"
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";

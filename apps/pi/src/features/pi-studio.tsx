@@ -19,7 +19,7 @@ import {
 import Link from "next/link";
 
 import { PiFace } from "@/components/brand";
-import { ErrorState, LoadingBlock } from "@/components/ui";
+import { ErrorState, LoadingBlock, PageHeader } from "@/components/ui";
 import { LANGUAGES, MODE_LABEL, useAccount } from "@/features/setup";
 import { errorText } from "@/lib/api";
 import { STATE_LABEL } from "@/lib/format";
@@ -83,10 +83,13 @@ export function PiStudio() {
   if (account.isPending) return <LoadingBlock label="Opening My pi" />;
   if (account.isError)
     return (
-      <ErrorState
-        message={errorText(account.error)}
-        onRetry={() => account.refetch()}
-      />
+      <div>
+        <PageHeader title="My pi" />
+        <ErrorState
+          message={errorText(account.error)}
+          onRetry={() => account.refetch()}
+        />
+      </div>
     );
   return <Studio account={account.data} />;
 }

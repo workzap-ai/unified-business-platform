@@ -26,7 +26,13 @@ export function CustomerHome() {
   if (me.isPending) return <Loading />;
   if (me.isError)
     return (
-      <ErrorState message={errorText(me.error)} onRetry={() => me.refetch()} />
+      <div className="mx-auto w-full max-w-6xl space-y-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Your requests</h1>
+        <ErrorState
+          message={errorText(me.error)}
+          onRetry={() => me.refetch()}
+        />
+      </div>
     );
   return me.data ? <Dashboard me={me.data} /> : <SignIn />;
 }

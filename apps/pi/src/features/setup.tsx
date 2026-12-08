@@ -1234,10 +1234,15 @@ export function SetupWizard() {
   if (account.isPending) return <LoadingBlock rows={3} label="Loading setup" />;
   if (account.isError)
     return (
-      <ErrorState
-        message={errorText(account.error)}
-        onRetry={() => account.refetch()}
-      />
+      <div className="mx-auto min-w-0 max-w-3xl">
+        <h1 className="mb-4 text-2xl font-semibold tracking-tight">
+          Set up pi
+        </h1>
+        <ErrorState
+          message={errorText(account.error)}
+          onRetry={() => account.refetch()}
+        />
+      </div>
     );
   const data = account.data;
   return (
