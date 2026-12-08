@@ -135,7 +135,7 @@ def test_the_gate_sends_back_a_question_the_ledger_already_answers() -> None:
 
 def test_a_bare_count_or_amount_is_a_fact_but_a_phone_number_is_not() -> None:
     assert ledger.accept("shops", "40", "we have 40 shops") == "40"
-    assert ledger.accept("stock_value", "2500000", "stock is 2500000") == "2500000"
+    assert ledger.accept("stock_value", "2500000", "stock is Rs 2500000") == "2500000"
     assert ledger.accept("shops", "03001234567", "03001234567") is None
     assert ledger.accept("shops", "1234567890", "1234567890") is None
 
@@ -419,5 +419,23 @@ def test_a_bare_or_long_number_is_not_stored_for_a_non_amount_key(key, value, sa
 
 
 def test_amounts_and_short_times_still_pass() -> None:
-    assert ledger.accept("monthly_sales", "2500000", "monthly sales are 2500000") == "2500000"
+    assert ledger.accept("monthly_sales", "2500000", "monthly sales are Rs 2500000") == "2500000"
     assert ledger.accept("opening_hours", "9am to 9pm", "we open 9am to 9pm") == "9am to 9pm"
+
+
+# --- sixth review round (2026-12-08) ------------------------------------------------------------
+
+
+def test_a_phone_sized_number_is_not_a_sales_figure() -> None:
+    assert (
+        ledger.accept("monthly_sales", "5551234", "Jazz landline 5551234 aur sales low hain")
+        is None
+    )
+    assert ledger.accept("stock_value", "123456", "my contact number 123456, stock is low") is None
+
+
+def test_a_money_word_keeps_a_long_amount() -> None:
+    assert (
+        ledger.accept("monthly_sales", "250000", "monthly sales are around Rs 250000") == "250000"
+    )
+    assert ledger.accept("monthly_sales", "2.5 lakh", "monthly sales 2.5 lakh") == "2.5 lakh"

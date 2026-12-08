@@ -96,6 +96,16 @@ ALL_NOUNS = frozenset().union(*KEY_NOUNS.values())
 MAX_DIGITS = 9
 # Keys whose value is a count or an amount; every other key must hold words and no long digit run.
 AMOUNT_KEYS = frozenset({"shops", "staff_count", "stock_value", "monthly_sales"})
+# A long bare number is an amount only beside a money or magnitude word, and never in a
+# sentence about a phone, an account or a reference.
+MONEY_WORD = re.compile(
+    r"\b(?:rs|pkr|rupees?|lakh|lac|lacs|crore|million|thousand|hazar|hazaar|k)\b",
+    re.IGNORECASE,
+)
+CONTACT_WORD = re.compile(
+    r"\b(?:phone|call|number|whatsapp|landline|jazz|ufone|zong|telenor|a\/c|acct|ref|contact|code|cell|mobile)\b",
+    re.IGNORECASE,
+)
 NUMERIC_RANGE: dict[str, tuple[float, float]] = {
     "shops": (1, 1000),
     "staff_count": (1, 100000),
@@ -242,6 +252,8 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     said_words = {_stem(w) for w in _WORD.findall(said)}
     if any(_stem(w) not in said_words for w in words):
         return None
+    if key in AMOUNT_KEYS and not _long_amount_is_money(cleaned, owner_text):
+        return None
     if key in NUMERIC_RANGE and numbers:  # "5000000 staff" is as wrong as a bare 5000000
         low, high = NUMERIC_RANGE[key]
         if not low <= float(numbers[0]) <= high:
@@ -251,6 +263,18 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     if (words and _negated(words, said)) or (numbers and _number_negated(numbers, said)):
         return None
     return cleaned
+
+
+def _long_amount_is_money(value: str, owner_text: str) -> bool:
+    """A bare amount of 5 or more digits needs a money word in its sentence, and no phone cue."""
+    digits = re.sub(r"\D", "", value)
+    if len(digits) < 5 or re.search(r"[^\W\d_]", value):
+        return True
+    for sentence in _sentences(owner_text):
+        if digits in re.sub(r"\D", "", _plain(sentence)):
+            money = bool(MONEY_WORD.search(sentence)) or bool(re.search(r"\d,\d{2}", sentence))
+            return money and not CONTACT_WORD.search(sentence)
+    return False
 
 
 def _names_a_person(key: str, words: list[str], said: str) -> bool:
