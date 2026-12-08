@@ -244,3 +244,24 @@ def test_the_warm_up_owns_a_first_message_when_it_is_on() -> None:
     assert not smalltalk.allowed(first, "S0_NEW")
     assert smalltalk.allowed({**first, "warmup": {"enabled": False}}, "S0_NEW")
     assert smalltalk.allowed(chat(warmup={"enabled": True}), "S1_LISTENING")  # not a first message
+
+
+def test_any_earlier_message_in_a_burst_blocks_small_talk_even_without_text() -> None:
+    # an image or an untranscribed voice note earlier in the burst has no text but is unanswered
+    assert not smalltalk.allowed(chat(burst_texts=[""]), "S1_LISTENING")
+    assert not smalltalk.allowed(chat(burst_texts=["", ""]), "S1_LISTENING")
+    assert smalltalk.allowed(chat(burst_texts=[]), "S1_LISTENING")
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Which shop is it?",
+        "Which shop is it? (the one on Mall Road)",
+        'Did you mean "the second shop?"',
+        "Tell me about the stock. Which shop?  ",
+        "کون سی دکان؟",
+    ],
+)
+def test_pis_own_open_question_blocks_small_talk_even_when_bracketed_or_quoted(asked) -> None:
+    assert not smalltalk.allowed(chat(history=[{"role": "ai", "text": asked}]), "S1_LISTENING")

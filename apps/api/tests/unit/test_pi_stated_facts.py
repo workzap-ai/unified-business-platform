@@ -282,3 +282,49 @@ def test_memory_answer_lists_ledger_facts_too() -> None:
     only = memory_block.memory_reply({}, "en", "fallback", stated={"shops": "4 (2026-12-05)"})
     assert "shops: 4" in only
     assert memory_block.memory_reply({}, "en", "fallback", stated={}) == "fallback"
+
+
+# --- second review round (2026-12-08) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("supply_source", "ahmed bhai", "ahmed bhai se maal leta hoon"),
+        ("main_product", "Mr Khan's shoes", "we sell Mr Khan's shoes"),
+        ("delivery", "chacha ka rider", "chacha ka rider deliver karta hai"),
+    ],
+)
+def test_a_person_by_title_is_never_a_business_fact(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("staff_count", "20", "I don't have 20 staff"),
+        ("shops", "4", "we never had 4 shops"),
+        ("staff_count", "20", "hamare paas 20 staff nahi hain"),
+        ("staff_count", "5000000", "we have 5000000 staff"),  # out of range with its noun
+    ],
+)
+def test_a_negated_or_absurd_number_is_not_kept(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+def test_no_dot_and_na_are_not_negation() -> None:
+    assert ledger.accept("staff_count", "5", "No. of staff 5") == "5"
+    assert ledger.accept("shops", "4", "theek hai na, we have 4 shops") == "4"
+
+
+def test_a_shop_code_does_not_discard_a_message_but_a_pin_or_verification_code_does() -> None:
+    assert ledger.accept("shops", "4", "our shop code is simple and we have 4 shops") == "4"
+    assert ledger.accept("shops", "4", "my pin 1234, 4 shops") is None
+    assert ledger.accept("shops", "4", "the verification code is 5521, 4 shops") is None
+
+
+def test_a_question_about_the_future_is_not_asking_what_the_owner_stated() -> None:
+    block = {"shops": "4 (2026-12-05)", "staff_count": "12 (2026-12-05)"}
+    assert ledger.known_in_ledger("How many shops are you planning to open?", block) is None
+    assert ledger.known_in_ledger("How many staff do you want to hire?", block) is None
+    assert ledger.known_in_ledger("How many shops do you have?", block)

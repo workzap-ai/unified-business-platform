@@ -226,7 +226,7 @@ def allowed(context: dict[str, Any], flow_state: str | None) -> bool:
     which writes its own opening, is not on for a first message."""
     if (flow_state or "S0_NEW") not in LISTENING_STATES:
         return False
-    if any(str(t).strip() for t in context.get("burst_texts") or []):
+    if context.get("burst_texts"):  # even an image or a voice note earlier in the burst (no text)
         return False
     if any(context.get(key) for key in OPEN_KEYS):
         return False
@@ -237,7 +237,7 @@ def allowed(context: dict[str, Any], flow_state: str | None) -> bool:
     spoken = [
         str(h.get("text") or "") for h in context.get("history") or [] if h.get("role") == "ai"
     ]
-    if spoken and spoken[-1].rstrip().endswith(("?", "؟")):
+    if spoken and ("?" in spoken[-1][-80:] or "؟" in spoken[-1][-80:]):  # asked, even if bracketed
         return False
     return not (state_of(context) == "new" and (context.get("warmup") or {}).get("enabled"))
 

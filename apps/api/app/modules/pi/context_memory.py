@@ -984,6 +984,8 @@ async def _memories(
                 *_mine(PiMemory, scope),
                 PiMemory.customer_id == customer_id,
                 PiMemory.status == "active",
+                # stated-facts ledger rows have their own 90-day expiry and block
+                PiMemory.content.not_like("fact" + chr(92) + "_%", escape=chr(92)),
             )
             .order_by(PiMemory.created_at.desc(), PiMemory.id.desc())
             .limit(size)

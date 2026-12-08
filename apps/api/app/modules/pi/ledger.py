@@ -112,12 +112,23 @@ KNOWN_NAMES = frozenset(
     | {"square", "clover", "lightspeed", "cod", "pos", "bank", "cash", "wave", "freshbooks"}
 )
 NEGATION = re.compile(
-    r"\b(?:don'?t|do\s+not|doesn'?t|did\s+not|didn'?t|no|not|never|without|nahi|nahin|nhi|na)\b|"
+    r"\b(?:don'?t|do\s+not|doesn'?t|did\s+not|didn'?t|no(?!\.)|not|never|without|nahi|nahin|nhi)\b|"
     r"\b(?:closed|sold|stopped|quit|band)\b",
     re.IGNORECASE,
 )
 OTP_CUES = re.compile(
-    r"\b(?:otp|pin|password|passcode|cnic|nic|cvv|iban|account\s+number|card\s+number|code)\b",
+    r"\b(?:otp|pin|password|passcode|cnic|cvv|iban)\b|account\s+number|card\s+number|"
+    r"(?:one[\s-]time|verification|security)\s+code",
+    re.IGNORECASE,
+)
+# A title or an honorific means a person ("ahmed bhai", "Mr Khan"): never a business fact.
+HONORIFIC = re.compile(
+    r"\b(?:bhai|bhaiya|sahab|sahib|ji|jee|sir|mr|mrs|ms|uncle|aunty|baji|apa|chacha|mamu|khala)\b",
+    re.IGNORECASE,
+)
+# A question about the future or a wish is not asking for what the owner already stated.
+FUTURE_ASK = re.compile(
+    r"\b(?:planning|plan\s+to|want\s+to|going\s+to|will\s+you|would\s+you|hire|hiring|expand)\b",
     re.IGNORECASE,
 )
 
@@ -167,7 +178,7 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     if OTP_CUES.search(owner_text):
         return None  # a message about a code, PIN or account is never a source of business facts
     cleaned = memory_block.clean_value(key, value, cap=LEDGER_KEYS[key][0], numeric_ok=True)
-    if not cleaned or META.search(cleaned):
+    if not cleaned or META.search(cleaned) or HONORIFIC.search(cleaned):
         return None
     if len(re.sub(r"\D", "", cleaned)) > MAX_DIGITS:
         return None  # a card, an account or a phone number, however it is grouped
@@ -187,15 +198,23 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     said_words = {_stem(w) for w in _WORD.findall(said)}
     if any(_stem(w) not in said_words for w in words):
         return None
-    if (amount := _numeric_value(cleaned)) is not None:
-        low, high = NUMERIC_RANGE.get(key, (0, 999_999_999))
-        if not low <= amount <= high:
+    if key in NUMERIC_RANGE and numbers:  # "5000000 staff" is as wrong as a bare 5000000
+        low, high = NUMERIC_RANGE[key]
+        if not low <= float(numbers[0]) <= high:
             return None
-    if key in KEY_NOUNS and numbers and not all(_near_noun_ok(key, n, said) for n in numbers[:1]):
+    if key in KEY_NOUNS and numbers and not all(_near_noun_ok(key, n, said) for n in numbers):
         return None
-    if words and _negated(words, said):
+    if (words and _negated(words, said)) or (numbers and _number_negated(numbers, said)):
         return None
     return cleaned
+
+
+def _number_negated(numbers: list[str], said: str) -> bool:
+    """The number sits in a sentence that says no or never ("I don't have 20 staff")."""
+    for sentence in re.split(r"[.!?;" + chr(10) + "]+", said):
+        if NEGATION.search(sentence) and set(numbers) & set(_NUMBER.findall(sentence)):
+            return True
+    return False
 
 
 def _negated(words: list[str], said: str) -> bool:
@@ -263,6 +282,8 @@ def known_in_ledger(reply: str, block: dict[str, Any]) -> str | None:
     if not block:
         return None
     for question in _questions(reply):
+        if FUTURE_ASK.search(question):
+            continue  # "how many shops are you planning to open?" asks something new
         for key, pattern in ASKS.items():
             if key in block and pattern.search(question):
                 return (
