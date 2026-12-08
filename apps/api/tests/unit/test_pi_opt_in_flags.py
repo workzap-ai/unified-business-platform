@@ -26,6 +26,7 @@ BASE = {
         "reference_hints",
         "research_notes",
         "commitments",
+        "proactive_digest",
     ],
 )
 def test_the_flag_is_accepted_as_a_boolean(flag: str) -> None:
@@ -44,6 +45,7 @@ def test_the_flag_is_accepted_as_a_boolean(flag: str) -> None:
         "reference_hints",
         "research_notes",
         "commitments",
+        "proactive_digest",
     ],
 )
 @pytest.mark.parametrize("bad", ["yes", 1, None, "true"])

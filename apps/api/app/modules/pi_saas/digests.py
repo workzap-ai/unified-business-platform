@@ -17,8 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.customers.models import Customer
 from app.modules.notifications.service import notify
+from app.modules.pi.configuration import settings_row
 from app.modules.pi.models import PiAgentRun, PiConversation, PiHandoff, PiMessage
 from app.modules.pi.policy import zone
+from app.modules.pi_saas import still_open
 from app.modules.pi_saas.customer_payment_models import PiPaymentRequest
 from app.modules.pi_saas.models import PiBooking, PiBusinessAccount, PiDigest, PiStaffRequest
 from app.modules.tenants.models import Tenant
@@ -65,7 +67,7 @@ async def business_metrics(
         )
         .group_by(PiPaymentRequest.currency)
     )
-    return {
+    metrics = {
         "customers_who_messaged": await count(
             PiMessage,
             PiMessage.direction == "inbound",
@@ -121,6 +123,11 @@ async def business_metrics(
             "open_conversations": await count(PiConversation, PiConversation.status == "open"),
         },
     }
+    if still_open.enabled((await settings_row(session, scope)).response_rules):
+        extra = await still_open.collect(session, scope)
+        if extra:
+            metrics["still_open"] = extra
+    return metrics
 
 
 def digest_text(name: str, start: date, metrics: dict[str, Any]) -> str:
@@ -149,6 +156,7 @@ def digest_text(name: str, start: date, metrics: dict[str, Any]) -> str:
     todo = [t for t in todo if t]
     if todo:
         lines.append("Waiting for you: " + ", ".join(todo) + ".")
+    lines += still_open.lines(m.get("still_open"))
     return "\n".join(lines)
 
 

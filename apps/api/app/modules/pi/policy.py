@@ -79,6 +79,7 @@ def validate_section(section: str, value: Any) -> None:
                 "reference_hints",
                 "research_notes",
                 "commitments",
+                "proactive_digest",
                 "web_research",
                 "personalise",
                 "engagement",
@@ -141,6 +142,7 @@ def validate_section(section: str, value: Any) -> None:
             ensure(type(brain.get("reference_hints", False)) is bool)  # "that project", opt-in
             ensure(type(brain.get("research_notes", False)) is bool)  # link provenance, opt-in
             ensure(type(brain.get("commitments", False)) is bool)  # owner promises, opt-in
+            ensure(type(brain.get("proactive_digest", False)) is bool)  # digest block, opt-in
             ensure(type(brain.get("web_research", False)) is bool)  # autonomous research, opt-in
             ensure(type(brain.get("personalise", False)) is bool)  # pace and name, opt-in
             ensure(type(brain.get("engagement", False)) is bool)  # talk vs task, depth, opt-in
