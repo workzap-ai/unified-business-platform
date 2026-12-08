@@ -1,0 +1,158 @@
+"""B6 S6: the stated-facts ledger. A fact is kept only when the owner's own words hold it, only
+for a key in the fixed list, redacted, and for 90 days. These tests cover the pure logic."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.modules.pi import ledger
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("shops", "4", "we have 4 shops in Lahore"),
+        ("shops", "four shops", "we have four shops"),
+        ("stock_value", "2,500,000 rupees", "stock is worth 2500000 rupees"),
+        ("opening_hours", "9am to 9pm", "we open 9am to 9pm every day"),
+        ("pos_tool", "Excel sheet", "we track it in an Excel sheet"),
+        ("monthly_sales", "800000", "monthly sales are around 8,00,000"),
+    ],
+)
+def test_a_fact_the_owner_said_is_kept(key: str, value: str, said: str) -> None:
+    assert ledger.accept(key, value, said)
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("shops", "5", "we have 4 shops"),  # a number the owner never said
+        ("stock_value", "9 million", "stock is worth 2 million"),
+        ("pos_tool", "Shopify", "we track it on paper"),  # an invented word
+        ("main_product", "", "we sell shoes"),
+        ("shops", "4", ""),
+    ],
+)
+def test_a_fact_the_owner_did_not_say_is_dropped(key: str, value: str, said: str) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+def test_only_keys_in_the_list_are_kept() -> None:
+    assert ledger.accept("favourite_colour", "blue", "my favourite colour is blue") is None
+    assert ledger.accept("name", "Ali", "my name is Ali") is None  # the 10 profile keys stay apart
+    assert ledger.accept("shops_extra", "4", "4 shops") is None
+
+
+def test_personal_data_is_never_kept() -> None:
+    assert ledger.accept("supply_source", "0300 1234567", "call 0300 1234567") is None
+    assert ledger.accept("supply_source", "ali@shop.com", "mail ali@shop.com") is None
+    assert (
+        ledger.accept("payment_methods", "card 4111 1111 1111 1111", "card 4111 1111 1111 1111")
+        is None
+    )
+
+
+def test_a_long_value_is_cut_to_its_cap() -> None:
+    said = "we sell " + "shoes and bags and belts and wallets and caps " * 4
+    kept = ledger.accept("main_product", said, said)
+    assert kept is not None
+    assert len(kept) <= ledger.LEDGER_KEYS["main_product"][0]
+
+
+def test_every_ledger_row_key_fits_the_row_pattern_and_stays_apart_from_profile_keys() -> None:
+    from app.modules.pi import memory_block
+
+    for key in ledger.LEDGER_KEYS:
+        row = ledger.row_key(key)
+        assert memory_block.ROW.match(f"{row}: x"), row
+        assert key not in memory_block.FACT_CAP
+        assert row not in memory_block.FACT_CAP
+        assert ledger.key_of_row(row) == key
+    assert ledger.key_of_row("name") is None
+    assert ledger.key_of_row("fact_unknown") is None
+
+
+NOW = datetime(2026, 12, 8, tzinfo=UTC)
+
+
+def test_a_fact_older_than_ninety_days_has_expired() -> None:
+    assert not ledger.expired(NOW - timedelta(days=89), NOW)
+    assert not ledger.expired(NOW - timedelta(days=90), NOW)
+    assert ledger.expired(NOW - timedelta(days=91), NOW)
+    assert ledger.EXPIRY_DAYS == 90
+
+
+def test_naive_datetimes_are_treated_as_utc() -> None:
+    assert ledger.expired(datetime(2026, 1, 1), NOW)
+
+
+def test_the_block_shows_each_fact_with_its_date_and_stays_in_budget() -> None:
+    facts = {
+        "shops": ("4", NOW - timedelta(days=3)),
+        "stock_value": ("2.5 million rupees", NOW - timedelta(days=40)),
+    }
+    block = ledger.build(facts)
+    assert block["shops"].startswith("4 (")
+    assert "2026-12-05" in block["shops"]
+    many = {
+        key: ("x" * cap, NOW - timedelta(days=i))
+        for i, (key, (cap, _)) in enumerate(ledger.LEDGER_KEYS.items())
+    }
+    assert len(json.dumps(ledger.build(many), ensure_ascii=False)) <= ledger.BLOCK_CHARS
+
+
+def test_the_newest_facts_win_when_the_budget_is_short() -> None:
+    many = {
+        key: ("y" * 40, NOW - timedelta(days=i * 5)) for i, key in enumerate(ledger.LEDGER_KEYS)
+    }
+    kept = list(ledger.build(many))
+    assert kept[0] == next(iter(ledger.LEDGER_KEYS))  # the most recent first
+    assert len(kept) < len(ledger.LEDGER_KEYS)
+
+
+def test_an_empty_ledger_gives_an_empty_block() -> None:
+    assert ledger.build({}) == {}
+
+
+def test_the_ledger_is_off_unless_the_setting_is_exactly_true() -> None:
+    assert ledger.enabled({"brain": {"stated_facts": True}})
+    assert not ledger.enabled({"brain": {"stated_facts": "true"}})
+    assert not ledger.enabled({"brain": {}})
+    assert not ledger.enabled({})
+    assert not ledger.enabled(None)
+
+
+def test_the_gate_sends_back_a_question_the_ledger_already_answers() -> None:
+    block = {"shops": "4 (2026-12-05)"}
+    reason = ledger.known_in_ledger("How many shops do you have?", block)
+    assert reason and "already" in reason
+    assert ledger.known_in_ledger("Aap ki kitni dukaan hain?", block)
+    assert ledger.known_in_ledger("How many staff do you have?", block) is None
+    assert ledger.known_in_ledger("Which shop loses the most?", block) is None
+    assert ledger.known_in_ledger("How many shops?", {}) is None
+
+
+def test_a_bare_count_or_amount_is_a_fact_but_a_phone_number_is_not() -> None:
+    assert ledger.accept("shops", "40", "we have 40 shops") == "40"
+    assert ledger.accept("stock_value", "2500000", "stock is 2500000") == "2500000"
+    assert ledger.accept("shops", "03001234567", "03001234567") is None
+    assert ledger.accept("shops", "1234567890", "1234567890") is None
+
+
+def test_the_extractor_output_is_filtered_by_the_evidence_rule_one_per_key() -> None:
+    said = "we have 4 shops and an Excel sheet for stock"
+    found = [
+        ledger.StatedFact(key="shops", value="4"),
+        ledger.StatedFact(key="shops", value="9"),  # a second, wrong value for the same key
+        ledger.StatedFact(key="pos_tool", value="Excel sheet"),
+        ledger.StatedFact(key="staff_count", value="12"),  # never said
+        ledger.StatedFact(key="made_up", value="x"),
+    ]
+    assert ledger.accepted(found, said) == {"shops": "4", "pos_tool": "Excel sheet"}
+
+
+def test_the_extractor_skips_a_message_too_short_to_hold_a_fact() -> None:
+    assert not ledger.wants_extraction("ok")
+    assert not ledger.wants_extraction("")
+    assert ledger.wants_extraction("we have 4 shops")

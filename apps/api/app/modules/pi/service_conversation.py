@@ -41,6 +41,7 @@ from app.modules.pi import (
     figure_correction,
     fixed_lines,
     flow,
+    ledger,
     followup_policy,
     graph_voice,
     hold,
@@ -367,6 +368,7 @@ class ServiceTurn(BaseModel):
     _voice_pick: str = PrivateAttr(
         default=""
     )  # the idea the chat recommends (kept for the document)
+    _new_facts: dict[str, str] = PrivateAttr(default_factory=dict)  # S6: stated facts, accepted
     _english: bool = PrivateAttr(default=False)  # an English list was written: translate it
     _free: bool = PrivateAttr(default=False)  # the ideas were the model's own, vetted
     _ideas_rejected: bool = PrivateAttr(default=False)  # its idea lines were not owner actions
@@ -1247,6 +1249,7 @@ def system_for(context: dict[str, Any]) -> str:
             + (owner_asks.RECALL_RULE if context.get("recall_asked") else "")
             + (owner_asks.SUGGEST_RULE if context.get("suggest_asked") else "")
             + (memory_block.SYSTEM_LINE if context.get("what_i_know") else "")
+            + (ledger.SYSTEM_LINE if context.get("stated_facts") else "")
             + think_prompt.block(context)
         )
         return prompt
@@ -1576,6 +1579,8 @@ async def brain_problems(
         context["fact_ask"] = True
     if (policy.response_rules.get("brain") or {}).get("quote_facts") is True:  # ROFFER07, opt-in
         context["quote_facts"] = True
+    if ledger.enabled(policy.response_rules):  # S6, opt-in: the facts the owner stated
+        context["stated_on"] = True
     if (policy.response_rules.get("brain") or {}).get("list_guard") is True:  # B1, opt-in
         context["list_guard"] = True
     if box.box_offer_enabled(policy.response_rules):  # Book 5: the Solution Box offer rule
@@ -4774,6 +4779,17 @@ async def prepare_context(
         )
         known_language = known.prefs.get("language")
         last_chat_at = known.last_chat_at
+    stated_block: dict[str, Any] = {}
+    if (
+        ledger.enabled(policy.response_rules)  # S6, opt-in: off unless exactly true
+        and flow.brain_mode(policy.response_rules)
+        and conversation.customer_id is not None
+    ):
+        stated_block = ledger.build(
+            await latency.timed(
+                "ctx.stated_facts", ledger.load_safely(session, scope, conversation.customer_id)
+            )
+        )
     industry = await latency.timed(
         "ctx.industry",
         industry_context_for(
@@ -4836,6 +4852,7 @@ async def prepare_context(
         {
             # First, so its place in the prompt never moves.
             **({"what_i_know": known_block} if known_block else {}),
+            **({"stated_facts": stated_block} if stated_block else {}),
             **industry,
             **solution_lint_context(industry, policy, conversation),
             **brain,
@@ -5818,6 +5835,8 @@ def part18_problem(reply: str, context: dict[str, Any]) -> str | None:
         found.append(reply_gates.fact_already_given(reply, [*said, *owner]))
         # B6 S5: the problem record, which outlives the 20-message window and a closed chat
         found.append(reply_gates.known_in_record(reply, context.get("noted_problems") or []))
+    if context.get("stated_facts"):  # S6: present only when the workspace turned the ledger on
+        found.append(ledger.known_in_ledger(reply, context["stated_facts"]))
     return "; ".join(f for f in found if f) or None
 
 
@@ -7237,6 +7256,14 @@ async def compose_service_turn_inner(
             turn._new_wants = await latency.timed(
                 "model.wants", problem_extract.extract_wants(manager, scope, context)
             )
+        if context.get("stated_on") and ledger.wants_extraction(
+            str(context.get("latest_customer_message") or "")
+        ):
+            # S6: what the owner stated about the business, kept only when their words hold it
+            latency.count("model_calls")
+            turn._new_facts = await latency.timed(
+                "model.stated_facts", ledger.extract(manager, scope, context)
+            )
     if context.get("handback_notice") and not turn.request_human and turn._decision is None:
         short = safety.handback_reply(str(context.get("reply_language") or "en"))
         turn.reply = f"{short.rsplit('. ', 1)[0]}. {turn.reply}"
@@ -7514,6 +7541,10 @@ async def save_service_turn(
             voice_note=message.message_type == "audio",
             message_id=message.id,
         )
+        if turn._new_facts and conversation.customer_id is not None:
+            await ledger.refresh_safely(
+                session, scope, conversation.customer_id, turn._new_facts, message.id
+            )
         brief["asked_facts"] = list(
             dict.fromkeys(
                 [*(previous.get("asked_facts") or []), *memory_block.asked_keys(turn.reply)]

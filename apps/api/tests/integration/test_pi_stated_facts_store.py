@@ -1,0 +1,108 @@
+"""B6 S6: the stated-facts ledger on a real database (the AI is mocked, the store is not): facts
+carry across a new conversation, a correction keeps the old value as history, a fact older than 90
+days is not read and a restatement renews it, another tenant or customer sees none of it, and
+erasing the customer removes it. Run on the disposable DB (`. ../../scripts/pi-test-env.sh`)."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+from test_pi_brain_memory import said_turn
+from test_pi_brain_problems import adaptive, say, workspace
+
+from app.modules.pi import ledger
+from app.modules.pi.brain_erase import erase_customer
+from app.modules.pi.models import PiMemory
+from app.shared.scope import WorkspaceScope
+
+pytestmark = pytest.mark.integration
+
+
+async def customer_of(pi, db, monkeypatch):
+    adaptive(monkeypatch, said_turn)
+    await say(pi, "I run a bakery in Lahore, my name is Ayesha", "led-1")
+    return (await pi.conversation()).customer_id
+
+
+async def rows(db, customer_id, status=None):
+    query = select(PiMemory).where(PiMemory.customer_id == customer_id)
+    if status:
+        query = query.where(PiMemory.status == status)
+    return {m.content: m for m in await db.scalars(query) if m.content.startswith("fact_")}
+
+
+async def test_a_stated_fact_is_kept_read_back_and_a_correction_keeps_the_old_one_as_history(
+    api, business_db, monkeypatch
+):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    assert await ledger.refresh(business_db, scope, customer_id, {"shops": "4"}, None) == ["shops"]
+    assert (await ledger.load(business_db, scope, customer_id))["shops"][0] == "4"
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "5"}, None)
+    await business_db.commit()
+    assert (await ledger.load(business_db, scope, customer_id))["shops"][0] == "5"
+    assert "fact_shops: 4" in await rows(business_db, customer_id, "archived")
+    assert "fact_shops: 5" in await rows(business_db, customer_id, "active")
+    await pi.close()
+
+
+async def test_the_ledger_never_leaks_into_the_ten_profile_keys(api, business_db, monkeypatch):
+    from app.modules.pi import memory_block
+
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    await ledger.refresh(business_db, pi.scope(), customer_id, {"shops": "4"}, None)
+    await business_db.commit()
+    conversation = await pi.conversation()
+    known = await memory_block.load(business_db, pi.scope(), conversation, None)
+    assert "fact_shops" not in known.facts and "shops" not in known.facts
+    assert known.facts.get("name") == "Ayesha"  # the profile keys are untouched
+    await pi.close()
+
+
+async def test_a_fact_older_than_90_days_is_not_read_and_a_restatement_renews_it(
+    api, business_db, monkeypatch
+):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    old = datetime.now(UTC) - timedelta(days=100)
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4"}, None, now=old)
+    assert await ledger.load(business_db, scope, customer_id) == {}  # expired
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4"}, None)  # said again
+    assert (await ledger.load(business_db, scope, customer_id))["shops"][0] == "4"
+    assert len(await rows(business_db, customer_id)) == 1  # renewed, not duplicated
+    await pi.close()
+
+
+async def test_another_tenant_sees_nothing_of_the_ledger(api, business_db, monkeypatch):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4"}, None)
+    stranger = WorkspaceScope(
+        tenant_id=uuid4(), environment_id=scope.environment_id, permissions=scope.permissions
+    )
+    other_env = WorkspaceScope(
+        tenant_id=scope.tenant_id, environment_id=uuid4(), permissions=scope.permissions
+    )
+    assert await ledger.load(business_db, stranger, customer_id) == {}
+    assert await ledger.load(business_db, other_env, customer_id) == {}
+    assert await ledger.load(business_db, scope, uuid4()) == {}  # another customer
+    await pi.close()
+
+
+async def test_erasing_the_customer_removes_the_ledger_rows(api, business_db, monkeypatch):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4", "pos_tool": "Excel"}, None)
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "5"}, None)  # archived row too
+    await business_db.commit()
+    assert await rows(business_db, customer_id)
+    await erase_customer(business_db, scope, customer_id)
+    await business_db.commit()
+    assert not await rows(business_db, customer_id)
+    await pi.close()

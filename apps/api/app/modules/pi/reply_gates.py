@@ -241,6 +241,11 @@ SAID_SINCE = re.compile(
     r"pichh?le\s+\w+\s+se)",
     re.IGNORECASE,
 )
+ASK_WHERE = re.compile(
+    r"\b(?:which|what)\s+(?:shops?|branch(?:es)?|stores?|outlets?|locations?|sites?)\b|"
+    r"\bkis\s+(?:dukaan|dukan|shop|branch)\b|\bkaun\s+si\s+(?:dukaan|dukan|shop|branch)\b",
+    re.IGNORECASE,
+)
 ASK_OFTEN = re.compile(r"how\s+often|kitni\s+(?:baar|dafa|bar)", re.IGNORECASE)
 SAID_OFTEN = re.compile(
     r"\b(?:every\s*(?:day|week|month|morning|evening|time)|daily|weekly|monthly|hamesha|always|"
@@ -404,6 +409,15 @@ def known_in_record(reply: str, noted: list[dict[str, Any]]) -> str | None:
     if not noted or not all(isinstance(p.get("missing"), list) for p in noted):
         return None
     for question in _questions(reply):
+        # Places: only when every problem holds named places. "2 of 4 shops" counts as known in
+        # `missing` but names nothing, so the list itself must be non-empty.
+        if ASK_WHERE.search(question) and all(
+            "where" not in p["missing"] and p.get("where") for p in noted
+        ):
+            return (
+                "it asks where it happens, but the noted problem already holds the places: use "
+                "them, ask what is unknown"
+            )
         for ask, key, what in (
             (asks_since, "since", "when it began"),
             (asks_often, "how_often", "how often it happens"),

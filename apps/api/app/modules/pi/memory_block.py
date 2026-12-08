@@ -115,12 +115,19 @@ SYSTEM_LINE = (
 )
 
 
-def clean_value(key: str, value: Any) -> str | None:
+NUMBER_ONLY = re.compile(r"^\d{1,9}(?:[.,]\d+)*$")  # a count or an amount, never a phone number
+
+
+def clean_value(
+    key: str, value: Any, cap: int | None = None, numeric_ok: bool = False
+) -> str | None:
     """One fact as it may be kept: short, redacted, a role not a third party's name; None when
-    nothing safe is left."""
-    cap = FACT_CAP.get(key, 40)
+    nothing safe is left. `cap` and `numeric_ok` are for the stated-facts ledger, where a bare
+    count ("40") or amount ("800000") is a fact; 10 or more digits is still refused."""
+    cap = cap or FACT_CAP.get(key, 40)
     text = " ".join(str(value or "").split())
-    if not text or PLACEHOLDER.search(text):
+    numeric = numeric_ok and bool(NUMBER_ONLY.match(text))
+    if not text or (PLACEHOLDER.search(text) and not numeric):
         return None
     # A phone number or an email is never a profile fact, whoever it belongs to.
     if PHONE_LIKE.search(text) or "@" in text:
@@ -129,7 +136,7 @@ def clean_value(key: str, value: Any) -> str | None:
     if UNSAFE & set(redacted.kinds):
         return None
     text = " ".join(redacted.text.split())
-    if not text or PLACEHOLDER.search(text):
+    if not text or (PLACEHOLDER.search(text) and not numeric):
         return None
     if key == "name" and (len(text.split()) > 3 or any(c.isdigit() for c in text)):
         return None

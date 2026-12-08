@@ -54,9 +54,35 @@ def test_a_record_without_the_gaps_list_is_not_trusted() -> None:
 
 
 def test_other_questions_are_not_touched() -> None:
-    assert reply_gates.known_in_record("Which shops is it in?", [KNOWN]) is None
     assert reply_gates.known_in_record("What does it cost you each day?", [KNOWN]) is None
     assert reply_gates.known_in_record("Cash not matching is costly.", [KNOWN]) is None
+
+
+PLACED = {**problem(missing=["impact"]), "where": ["Johar shop", "Saddar shop"]}
+ONLY_A_COUNT = problem(missing=["impact"])  # "2 of 4 shops": where is not missing, but no names
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Which shops is it in?",
+        "Which branch does this happen at?",
+        "Ye kis dukaan par hota hai?",
+        "Kaun si shop mein?",
+    ],
+)
+def test_a_place_the_record_already_holds_is_not_asked_again(reply: str) -> None:
+    reason = reply_gates.known_in_record(reply, [PLACED])
+    assert reason and "already" in reason
+
+
+def test_a_place_question_stays_open_when_the_record_has_no_names() -> None:
+    assert reply_gates.known_in_record("Which shops is it in?", [ONLY_A_COUNT]) is None
+    assert reply_gates.known_in_record("Which shops is it in?", [KNOWN]) is None
+
+
+def test_a_place_question_stays_open_if_any_problem_lacks_the_place() -> None:
+    assert reply_gates.known_in_record("Which shops is it in?", [PLACED, KNOWN]) is None
 
 
 def _context(**extra: object) -> dict:
