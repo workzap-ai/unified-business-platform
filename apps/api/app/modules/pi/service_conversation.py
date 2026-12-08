@@ -86,6 +86,7 @@ from app.modules.pi import (
     shared_memory,
     slot_carry,
     slots,
+    smalltalk,
     solution_ask,
     solution_context,
     solution_free,
@@ -1581,6 +1582,8 @@ async def brain_problems(
         context["quote_facts"] = True
     if ledger.enabled(policy.response_rules):  # S6, opt-in: the facts the owner stated
         context["stated_on"] = True
+    if smalltalk.enabled(policy.response_rules):  # opt-in: one warm line for small talk
+        context["small_talk"] = True
     if (policy.response_rules.get("brain") or {}).get("list_guard") is True:  # B1, opt-in
         context["list_guard"] = True
     if box.box_offer_enabled(policy.response_rules):  # Book 5: the Solution Box offer rule
@@ -6586,6 +6589,24 @@ def welcome_back(context: dict[str, Any], *, ask: bool = True) -> str | None:
     return line if ask else line.rsplit(". ", 1)[0] + "."
 
 
+def small_talk_turn(kind: smalltalk.Kind, context: dict[str, Any]) -> "ServiceTurn | None":
+    """The small-talk reply as a turn, with the AI disclosure in front when this is pi's first
+    message, or None when the reply would break any hard rule of the constitution linter (then the
+    model answers as it always did). The linter runs on the very text that would be sent."""
+    text = smalltalk.reply(
+        kind,
+        roman=context.get("reply_language") == "roman_ur",
+        state=smalltalk.state_of(context),
+        recent=[
+            str(h.get("text") or "") for h in context.get("history") or [] if h.get("role") == "ai"
+        ],
+    )
+    text = with_disclosure(text, context, str(context.get("reply_language")))
+    if any(v.hard for v in constitution.lint(text, context)):
+        return None
+    return ServiceTurn(reply=text, language="en")
+
+
 def greeting_reply(context: dict[str, Any]) -> str:
     """pi's answer to a plain "Hi": who it is the first time; for a returning customer
     with something still open, an offer to carry on with it (pi remembers)."""
@@ -6865,6 +6886,21 @@ async def compose_service_turn_inner(
                 turn._greeting_only = True  # nothing to note; the owner has not described a problem
                 await in_their_language(manager, scope, policy, conversation, turn, context)
                 return turn
+    if (
+        context.get("small_talk")  # opt-in, brain mode only (spec 2.0.1 "Small talk, briefly")
+        and context.get("pi_mode") == "brain"
+        and context.get("latest_message_kind") in (None, "text")
+        and not context.get("opening_by_model")
+        and smalltalk.allowed(context, conversation.flow_state)
+        and (kind := smalltalk.classify(str(context.get("latest_customer_message", ""))))
+        and (social := small_talk_turn(kind, context)) is not None
+    ):
+        # A message that is only social, with nothing owed or pending: one short line, then back
+        # to them. No model call, nothing noted. A first message still says pi is an AI (R-DISC-01).
+        turn = social
+        turn._greeting_only = True
+        await in_their_language(manager, scope, policy, conversation, turn, context)
+        return turn
     if (
         context.get("latest_message_kind") in (None, "text")
         and not context.get("opening_by_model")
