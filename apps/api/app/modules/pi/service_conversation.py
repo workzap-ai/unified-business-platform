@@ -5914,6 +5914,30 @@ EMPTY_PROMISE = re.compile(
 )
 
 
+def feeling_first_problem(turn: "ServiceTurn", context: dict[str, Any]) -> str | None:
+    """ "Feeling first" (spec 17.2) for a turn of ONE message: strain is acknowledged in one plain
+    sentence in their terms within the first two sentences. Brain mode, the listening loop and an
+    ordinary model reply only: not a handoff or a question about whether pi is an AI. (A summary,
+    offer or decision replaces the reply later in the turn and a fixed line returns before the
+    model, so neither can be seen here: such a draft may cost one rewrite that is then dropped.)"""
+    flow_state = (
+        (context.get("flow") or {}).get("state") if isinstance(context.get("flow"), dict) else None
+    )
+    if (
+        context.get("pi_mode") != "brain"
+        or turn.request_human
+        or (flow_state or "S0_NEW") not in smalltalk.LISTENING_STATES
+        or constitution.ASKS_IF_AI.search(str(context.get("latest_customer_message") or ""))
+    ):
+        return None
+    return turn_coverage.coverage_problem(
+        turn.reply,
+        [str(context.get("latest_customer_message") or "")],
+        single_strain=True,
+        scripted=constitution.FAKE_EMPATHY,
+    )
+
+
 def part18_problem(reply: str, context: dict[str, Any]) -> str | None:
     """Spec v1.5, Part 18 checks on a drafted reply: openingGate (18.2), noEmptyOpener (18.8) and a
     closed list of areas before the business is known (18.5). None when the reply may go."""
@@ -6720,7 +6744,9 @@ def small_talk_turn(kind: smalltalk.Kind, context: dict[str, Any]) -> "ServiceTu
     text = with_disclosure(text, context, str(context.get("reply_language")))
     if any(v.hard for v in constitution.lint(text, context)):
         return None
-    return ServiceTurn(reply=text, language="en")
+    return ServiceTurn(
+        reply=text, language="roman_ur" if context.get("reply_language") == "roman_ur" else "en"
+    )
 
 
 def greeting_reply(context: dict[str, Any]) -> str:
@@ -7204,8 +7230,12 @@ async def compose_service_turn_inner(
     if context.get("pi_mode") == "brain" and context.get("burst_texts"):
         # Spec v1.4, 17.2 (turnCoverage): a reply that skips the biggest message of a burst.
         owner_turn = [*context["burst_texts"], str(context.get("latest_customer_message") or "")]
-        if text := turn_coverage.coverage_problem(turn.reply, owner_turn):
+        if text := turn_coverage.coverage_problem(
+            turn.reply, owner_turn, single_strain=True, scripted=constitution.FAKE_EMPATHY
+        ):
             problem = f"{text}, and also: {problem}" if problem else text
+    elif feeling := feeling_first_problem(turn, context):
+        problem = f"{feeling}, and also: {problem}" if problem else feeling
     if context.get("pi_mode") == "brain" and (
         fix := figure_correction.numeric_correction(
             str(context.get("latest_customer_message") or ""),

@@ -91,7 +91,17 @@ SENTENCE_END = re.compile(r"(?<=[.!?।۔؟])\s+|[\r\n]+")
 ACKNOWLEDGES = re.compile(
     r"\b(?:sorry|understand|i hear|hear you|sounds|that must|must be|tough|hard|difficult|"
     r"frustrat\w*|stress\w*|tired|exhaust\w*|worr\w*|upsetting|annoying|afsos|samajh\w*|"
-    r"maazrat|mushkil|dukh|pareshan\w*|tang|thak\w*|dil|saath hoon|here with you|with you)\b",
+    r"maazrat|mushkil|dukh|pareshan\w*|tang|thak\w*|dil|saath hoon|here with you|with you|"
+    # phrases the distress rule (constitution_gaps) and the small-talk lines already use; whole
+    # phrases only, because "carry", "heavy" or "rough" alone are ordinary business words
+    r"a lot to carry|heavy (?:stretch|week|load|time)|rough (?:week|stretch|patch|time)|"
+    r"wears? you down|drains? you|overwhelm\w*|painful|not easy|here for you|asaan nahi)\b",
+    re.IGNORECASE,
+)
+# One message only: feeling words, not the business-fact words of STRAIN ("excuses", "disappear").
+SINGLE_STRAIN = re.compile(
+    r"\b(?:tired|exhausted|fed up|frustrat\w*|stress\w*|worried|overwhelm\w*|helpless|"
+    r"desperate|sick of|thak\w*|pareshan\w*|tang|ukta\w*)\b",
     re.IGNORECASE,
 )
 QUESTION_START = re.compile(
@@ -107,23 +117,42 @@ def first_sentence(reply: str) -> str:
     return parts[0] if parts else ""
 
 
-def skipped_strain(reply: str, texts: list[str]) -> str | None:
+MIN_SINGLE_STRAIN_WORDS = 4  # one message: "so tired" is small talk, not a topic to rewrite for
+
+
+def skipped_strain(
+    reply: str, texts: list[str], *, single: bool = False, scripted: tuple[str, ...] = ()
+) -> str | None:
     """The owner message that showed strain when the reply's FIRST sentence does not acknowledge
     it ("Feeling first"), else None. Strain anywhere in the turn counts, not only in the biggest
-    message; an acknowledgement is an empathy phrase or one of the owner's own strain words."""
+    message; an acknowledgement is an empathy phrase or one of the owner's own strain words.
+
+    `single` also checks a turn of one message (of at least four words). `scripted` are the
+    phrases the reply linter bans as scripted empathy ("i completely understand"): a first
+    sentence that holds one is not an acknowledgement, so this check and that rule never ask for
+    opposite things."""
     texts = [t for t in texts if t and t.strip()]
-    if len(texts) < 2 or not reply.strip() or UNSPACED.search(reply):
+    if (len(texts) < 2 and not single) or not reply.strip() or UNSPACED.search(reply):
         return None
-    first = first_sentence(reply)
+    if len(texts) == 1 and len(texts[0].split()) < MIN_SINGLE_STRAIN_WORDS:
+        return None
+    alone = len(texts) == 1
+    strain = SINGLE_STRAIN if alone else STRAIN
+    # A single message may be acknowledged in the first TWO sentences, as the distress rule allows
+    # (constitution_gaps X5): sentence one can be the AI line, a yes or no, or a stated limit.
+    parts = [p for p in SENTENCE_END.split(reply.strip()) if p.strip()]
+    first = " ".join(parts[: 2 if alone else 1])
+    if any(phrase in first.casefold().replace("\u2019", "'") for phrase in scripted):
+        first = ""  # only scripted empathy: say it in their terms instead
     own = {
         w[:STEM]
         for t in texts
-        for m in STRAIN.finditer(t)
+        for m in strain.finditer(t)
         for w in WORD.findall(m.group(0).casefold())
     }
     heard = {w[:STEM] for w in WORD.findall(first.casefold())}
     for text in texts:
-        if STRAIN.search(text) and not UNSPACED.search(text):
+        if strain.search(text) and not UNSPACED.search(text):
             if ACKNOWLEDGES.search(first) or (own & heard):
                 return None
             return text
@@ -152,11 +181,21 @@ def skipped_question(reply: str, texts: list[str]) -> str | None:
     return None
 
 
-def coverage_problem(reply: str, texts: list[str]) -> str | None:
+def coverage_problem(
+    reply: str, texts: list[str], *, single_strain: bool = False, scripted: tuple[str, ...] = ()
+) -> str | None:
     """The rewrite reason for the first coverage failure of this turn (strain, then a direct
     question, then the biggest topic), or None. One rewrite covers all of it."""
-    if strain := skipped_strain(reply, texts):
+    if strain := skipped_strain(reply, texts, single=single_strain, scripted=scripted):
         shown = " ".join(strain.split())[:160]
+        if len([t for t in texts if t and t.strip()]) == 1:
+            return (
+                f'the owner showed strain ("{shown}") and your first two sentences do not '
+                "acknowledge it. Name the feeling in one plain sentence in their terms, no "
+                "scripted phrase, within your first two sentences; if sentence one has to be "
+                "the AI line, a yes or no, or a stated limit, keep it first and put the feeling "
+                "second, then answer"
+            )
         return (
             f'the owner showed strain ("{shown}") and your first sentence does not acknowledge it. '
             "Start with one plain sentence that names the feeling in their terms, then answer"

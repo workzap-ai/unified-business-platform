@@ -15,8 +15,10 @@ in the person's language and one question that takes the chat back to them.
   and it is the last sentence (R-VOICE-02). Roman Urdu has no gendered verbs (R-GEN-01).
 * A first message still says pi is an AI: the caller puts the disclosure line in front (R-DISC-01).
 * A reply never opens like either of pi's last two (R-VOICE-04): the variant rotates.
-* No model call, no learning, no memory write, no problem noted. The flow only follows pi's own
-  question through the normal listening loop; nothing here can loosen a rule or skip a gate.
+* No model call for the line itself (it is only used in English or Roman Urdu, so no translation
+  call either: `allowed` refuses any other reply language), no learning, no memory write, no
+  problem noted. The flow only follows pi's own question through the normal listening loop;
+  nothing here can loosen a rule or skip a gate.
 """
 
 import re
@@ -58,10 +60,12 @@ _CORE: dict[Kind, str] = {
         r"(?:(?:aap|ap|tum)\s+)?(?:kaise|kese|kaisay|kesay|kaisi|kesi)\s+(?:ho|hain|hein|hai)|"
         r"(?:aap|ap)\s+ka\s+(?:kya\s+)?ha+l(?:\s+chaal)?(?:\s+hai)?|"
         r"(?:kya|kia)\s+ha+l(?:\s+(?:hai|chaal|hain))?(?:\s+(?:aap|ap)\s+ka)?|"
-        r"ha+l\s+chaal(?:\s+(?:kaisa|kesa)\s+hai)?|aaj\s+kya\s+chal\s+raha\s+hai|"
+        r"ha+l\s+chaal(?:\s+(?:kaisa|kesa)\s+hai)?|aaj\s+kya\s+chal\s+(?:raha|rha)\s+hai|"
+        r"(?:(?:aap|ap|tum)\s+)?(?:kaisa|kesa)\s+ho|(?:aap|ap|tum)\s+(?:kaisa|kesa)\s+(?:hain|hai)|"
         r"(?:aap|ap)\s+ka\s+din\s+(?:kaisa|kesa)\s+(?:raha|guzra))"
     ),
     Kind.THANKS: (
+        r"(?:(?:ok|okay|acha|achha|theek\s+hai)\s+)?"
         r"(?:(?:bohat|bahut|bohot)\s+)?(?:thank\s*(?:you|u)|thankyou|thanks|thx|ty|shukriya|shukria|"
         r"shukriah|jazak\s?allah(?:\s+khair)?|meherbani|mehrbani)"
         r"(?:\s+(?:so\s+much|a\s+lot|a\s+ton|very\s+much|bohat|bahut|again|for\s+(?:the\s+)?"
