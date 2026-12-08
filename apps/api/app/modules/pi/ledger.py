@@ -27,7 +27,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.pi import memory_block, safety
+from app.modules.pi import latency, memory_block, safety
 from app.modules.pi.models import PiMemory
 from app.modules.pi.reply_gates import _questions
 from app.shared.scope import WorkspaceScope
@@ -592,8 +592,12 @@ def accepted(found: list[StatedFact], owner_text: str) -> dict[str, str]:
     """The extractor's output after the evidence rule: key -> value, at most one per key."""
     kept: dict[str, str] = {}
     for fact in found[:MAX_PER_TURN]:
-        if fact.key not in kept and (value := accept(fact.key, fact.value, owner_text)):
+        if fact.key in kept:
+            continue
+        if value := accept(fact.key, fact.value, owner_text):
             kept[fact.key] = value
+        else:
+            latency.quality("ledger_rejected")
     return kept
 
 

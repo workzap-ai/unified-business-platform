@@ -58,6 +58,16 @@ async def timed[T](name: str, work: Awaitable[T]) -> T:
         return await work
 
 
+# Quality signals (a correction, a repeated question, a refused fact) are counted under this prefix
+# and logged with the turn. They are read-only numbers for people: nothing learns from them.
+QUALITY_PREFIX = "q_"
+
+
+def quality(signal: str) -> None:
+    """Count one quality signal for this turn (a no-op outside a turn)."""
+    count(QUALITY_PREFIX + signal)
+
+
 def count(key: str, amount: int = 1) -> None:
     record = _turn.get()
     if record is not None:
@@ -86,6 +96,11 @@ def emit(logger: logging.Logger, **extra: Any) -> None:
                 "model_calls": record["model_calls"],
                 "prompt_chars": record["prompt_chars"],
                 "rewrites": record.get("rewrites", 0),
+                "quality": {
+                    k[len(QUALITY_PREFIX) :]: v
+                    for k, v in record.items()
+                    if k.startswith(QUALITY_PREFIX)
+                },
                 "notes": dict(record.get("notes", {})),
                 **extra,
             },

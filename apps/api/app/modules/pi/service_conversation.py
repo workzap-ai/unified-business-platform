@@ -1846,6 +1846,7 @@ async def brain_problems(
             context["plan_asked"] = True
         if last in seen["repeat_complaint"]:
             context["repeat_complaint"] = True
+            latency.quality("repeat_complaint")
         if any(i >= last - 2 for i in seen["no_questions"]):
             context["no_questions"] = True  # "abhi mujh se aur sawal na karein": no question now
         if last in seen["asks_recall"]:
@@ -5838,8 +5839,12 @@ def part18_problem(reply: str, context: dict[str, Any]) -> str | None:
         found.append(reply_gates.fact_already_given(reply, [*said, *owner]))
         # B6 S5: the problem record, which outlives the 20-message window and a closed chat
         found.append(reply_gates.known_in_record(reply, context.get("noted_problems") or []))
+        if found[-1]:
+            latency.quality("repeated_question")
     if context.get("stated_facts"):  # S6: present only when the workspace turned the ledger on
         found.append(ledger.known_in_ledger(reply, context["stated_facts"]))
+        if found[-1]:
+            latency.quality("repeated_question")
     return "; ".join(f for f in found if f) or None
 
 
@@ -7101,6 +7106,7 @@ async def compose_service_turn_inner(
         )
     ):
         # B7.1/B7.3: a corrected figure is used in the reply, never the old one as a fact.
+        latency.quality("correction")
         if figure_text := figure_correction.reply_problem(turn.reply, *fix):
             problem = f"{figure_text}, and also: {problem}" if problem else figure_text
     if context.get("pi_mode") == "brain":
