@@ -133,6 +133,23 @@ FUTURE_ASK = re.compile(
 )
 
 
+# A wish, a plan or a question from the owner is not a fact about the business.
+WISH = re.compile(
+    r"\b(?:planning|plan\s+to|want\s+to|wanna|going\s+to|will|would\s+like|hope\s+to|"
+    r"thinking\s+(?:of|about)|hire|hiring|expand|soon|can\s+you|could\s+you|kya|chahta|chahti|"
+    r"chahte|karna\s+hai|banana\s+hai)\b|[?؟]",
+    re.IGNORECASE,
+)
+# Words the owner put after a person cue ("my cousin Usman", "made by Usman", "named Usman") or
+# before "se/ka/ki/ke" ("ahmed se"): someone's name, whatever its case.
+_AFTER_CUE = re.compile(
+    r"\b(?:cousin|brother|sister|uncle|aunty|friend|neighbou?r|partner|wife|husband|son|daughter|"
+    r"named|called|by|mr|mrs|ms)\s+([^\W\d_]{2,})",
+    re.IGNORECASE,
+)
+_BEFORE_SE = re.compile(r"\b([^\W\d_]{2,})\s+(?:se|ka|ki|ke|wala|wali)\b", re.IGNORECASE)
+
+
 def _plain(text: str) -> str:
     """Casefolded, with thousands separators gone: '2,500,000' and '8,00,000' read as numbers."""
     return re.sub(r"(?<=\d),(?=\d)", "", text.casefold())
@@ -190,6 +207,10 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     mine = _plain(cleaned)
     numbers = _NUMBER.findall(mine)
     words = _WORD.findall(mine)
+    if _names_a_person(key, words, said):
+        return None
+    if _is_wish(numbers, words or [mine], owner_text):
+        return None
     if not numbers and not words:
         return cleaned if mine in said else None
     said_numbers = set(_NUMBER.findall(said))
@@ -207,6 +228,29 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     if (words and _negated(words, said)) or (numbers and _number_negated(numbers, said)):
         return None
     return cleaned
+
+
+def _names_a_person(key: str, words: list[str], said: str) -> bool:
+    """A value word the owner put after a person cue ("my cousin Usman") is a name, in any case.
+    A word before "se" ("ahmed se") counts too for the keys that name a source or a courier."""
+    names = {m.group(1) for m in _AFTER_CUE.finditer(said)}
+    if key in NAME_RISK:
+        names |= {m.group(1) for m in _BEFORE_SE.finditer(said)}
+    return any(w in names and w not in KNOWN_NAMES for w in words)
+
+
+def _is_wish(numbers: list[str], words: list[str], owner_text: str) -> bool:
+    """The sentence that holds the value is a plan, a wish or a question ("I want to hire 20
+    staff", "can you connect to Shopify?"): nothing the owner has today."""
+    first = _stem(words[0]) if words else ""
+    for sentence in re.split(r"(?<=[.!?;" + chr(10) + r"؟])\s*", owner_text):
+        plain = _plain(sentence)
+        holds = (numbers and set(numbers) & set(_NUMBER.findall(plain))) or (
+            first and first in {_stem(w) for w in _WORD.findall(plain)}
+        )
+        if holds and WISH.search(sentence):
+            return True
+    return False
 
 
 def _number_negated(numbers: list[str], said: str) -> bool:

@@ -328,3 +328,35 @@ def test_a_question_about_the_future_is_not_asking_what_the_owner_stated() -> No
     assert ledger.known_in_ledger("How many shops are you planning to open?", block) is None
     assert ledger.known_in_ledger("How many staff do you want to hire?", block) is None
     assert ledger.known_in_ledger("How many shops do you have?", block)
+
+
+# --- third review round (2026-12-08) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("pos_tool", "billing software made by Usman", "my cousin Usman made our billing software"),
+        ("supply_source", "ahmed", "mera maal ahmed se aata hai"),
+        ("main_product", "shoes from Bilal", "we sell shoes from my friend Bilal"),
+    ],
+)
+def test_a_third_party_name_is_never_stored_in_any_case(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("shops", "3 shops", "I am planning to open 3 shops"),
+        ("staff_count", "20 staff", "I want to hire 20 staff"),
+        ("pos_tool", "Shopify", "can you connect to Shopify?"),
+    ],
+)
+def test_a_wish_a_plan_or_a_question_is_not_a_stated_fact(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+def test_a_plain_statement_still_passes_after_the_wish_and_name_guards() -> None:
+    assert ledger.accept("shops", "3 shops", "I have 3 shops in Lahore") == "3 shops"
+    assert ledger.accept("pos_tool", "Shopify", "we use Shopify at the till") == "Shopify"
