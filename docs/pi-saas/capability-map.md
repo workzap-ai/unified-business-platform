@@ -82,7 +82,7 @@ Status vocabulary: implemented, partial, broken, disconnected, duplicated, missi
 I reproduced no failure that deserves it (a failing existing test counts; none failed once the env was correct).
 
 ### 4.1 Overview
-- Purpose: landing KPIs and activity. UI: `/` (`web/features/overview/overview-page.tsx`). API: `GET /overview` (`api/modules/reports/routes.py:23`).
+- Purpose: landing KPIs and activity. UI: `/` (`apps/web/src/features/overview/overview-page.tsx`). API: `GET /overview` (`api/modules/reports/routes.py:23`).
 - Permission: `overview.read` on route; each block gated by its own key inside `ReportService.overview` (`reports/service.py:343,374,394,409,414,429,442`) so a Sales/Billing role sees only what it can read. VERIFIED.
 - Models: aggregates over billing/orders/customers/inventory/quotes/hr/audit. Events: none. States: nav/loading/403 via shared page shell.
 - Tests: `test_reports.py` (figures from own workspace; bounded params), `test_rbac.py`. Status: **implemented**.
@@ -90,7 +90,7 @@ I reproduced no failure that deserves it (a failing existing test counts; none f
 
 ### 4.2 Pi Agent Beta (workspace assistant)
 - Purpose: permission-aware assistant with tools, plans, proposals, document import. UI: `/workspace-agent`
-  (`web/features/workspace-agent/*`). API: `/workspace-agent/*` (`api/modules/workspace_agent/routes.py`, 214 lines;
+  (`web/features/workspace-agent/*`). API: `/workspace-agent/*` (`apps/api/app/modules/workspace_agent/routes.py`, 214 lines;
   context, chat, chat/stream NDJSON, read, monitor, analytics, team, proposals, decision, documents).
 - Permissions: router-level `bound_workspace` (tab/workspace match); per-area checks in the service/tools
   (`service.py:176,284,305,322-347,450,495`; `toolkit.py:103,462,575`; analytics/insights use `scope.can(...)` per block).
@@ -179,7 +179,7 @@ I reproduced no failure that deserves it (a failing existing test counts; none f
 - Tests: unit (adapters, resilience, http, sigv4, scheduler: all pass); integration `test_integrations_api.py`, `test_integration_workflows.py` (NOT run); web `integrations*.spec.ts` (NOT run). Status: **implemented** (the most tested area). Gap: not in the isolation matrix (B8). Failure surfaces (Failures page, Health) exist but do not raise a notification (B5).
 
 ### 4.20 Audit Logs
-- UI `/settings/audit` (`web/features/admin/audit-page.tsx`). API `GET /audit/events` (`audit/routes.py:34`), `audit.read`; filters action, entity, outcome; tenant events for the current environment plus tenant-wide ones. Redaction on write. Test: isolation matrix asserts no leak (`:320-328`).
+- UI `/settings/audit` (`apps/web/src/features/admin/audit-page.tsx`). API `GET /audit/events` (`audit/routes.py:34`), `audit.read`; filters action, entity, outcome; tenant events for the current environment plus tenant-wide ones. Redaction on write. Test: isolation matrix asserts no leak (`:320-328`).
 - Status: **partial**: VERIFIED that only auth records `outcome="denied"` (`auth/service.py:199,254`); the 403 handler (`core/exceptions.py:82-85`) writes nothing, so the "denied" filter shows login events only and a user probing forbidden actions leaves no trace (B1). Customer file upload/delete and pi-side config changes: pi has its own audit calls (many `record` imports); customer files do not (B10). No export/retention control (not a stated requirement).
 
 ### 4.21 Platform Products

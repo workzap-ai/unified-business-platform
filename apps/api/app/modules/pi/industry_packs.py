@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from app.modules.pi.industry_words import TRADE_PHRASES, TRADE_WORDS
+from app.modules.pi.script_words import arabic_stem as _arabic_stem
+from app.modules.pi.script_words import english_stem as _stem
 
 PACKS_DIR = Path(__file__).parent / "packs" / "industry"
 MAX_PACKS = 3  # industries per business, primary first
@@ -161,34 +163,12 @@ _SCRIPT_FOLD = str.maketrans(
         "ے": "ي", "ې": "ي", "ہ": "ه", "ھ": "ه", "ک": "ك", "ں": "ن", "ؤ": "و", "ئ": "ي",
     }
 )  # fmt: skip
-_ARABIC_LETTER = re.compile("[؀-ۿ]")
-_ARABIC_PREFIXES = ("وال", "بال", "فال", "كال", "لل", "ال")  # "and the", "with the", ..., "the"
 
 
 def _fold(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).lower().replace("’", "'")
     text = _MARKS.sub("", text).translate(_SCRIPT_FOLD)
     return re.sub(r"[^\w']+", " ", text).replace("'", "").strip()
-
-
-def _arabic_stem(word: str) -> str:
-    """Drop the article and a joining "و" ("والطلبات" -> "طلبات", "ومطعم" -> "مطعم")."""
-    if not _ARABIC_LETTER.search(word):
-        return word
-    for prefix in _ARABIC_PREFIXES:
-        if word.startswith(prefix) and len(word) - len(prefix) >= 3:
-            return word[len(prefix) :]
-    return word[1:] if word.startswith("و") and len(word) >= 5 else word
-
-
-def _stem(word: str) -> str:
-    if len(word) > 4 and word.endswith("ies"):
-        return word[:-3] + "y"
-    if len(word) > 4 and word.endswith(("ches", "shes", "sses", "xes")):
-        return word[:-2]
-    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
-        return word[:-1]
-    return word
 
 
 def _normal(text: str) -> str:

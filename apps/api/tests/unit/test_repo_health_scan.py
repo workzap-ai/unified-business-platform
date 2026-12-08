@@ -85,3 +85,9 @@ def test_a_dot_folder_path_is_found(tmp_path):
     write(tmp_path, ".github/workflows/checks.yml", "name: x" + NL)
     write(tmp_path, "docs/d.md", "See `.github/workflows/checks.yml`." + NL)
     assert health.stale_doc_refs(tmp_path) == []
+
+
+def test_files_a_repo_does_not_commit_on_purpose_are_not_reported(tmp_path):
+    text = "`docs/spec.pdf` `apps/web/.env.local` `out/browser-results.xml` `m-00NN.sql`" + NL
+    write(tmp_path, "docs/d.md", text)
+    assert health.stale_doc_refs(tmp_path) == []

@@ -1,0 +1,32 @@
+name: Weekly repository health
+# The dependency audit in checks.yml only runs when someone pushes. Advisories appear on their own,
+# so this runs every Monday as well (and on demand) and fails, which GitHub reports, when something
+# needs a person.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Repository scan (markers, stale docs, identical functions, secrets)
+        run: python apps/api/scripts/repo_health.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash {0}
+      - name: Python dependencies
+        if: always()
+        run: pipx run pip-audit --strict --disable-pip -r apps/api/requirements.lock
+      - name: Web dependencies
+        if: always()
+        working-directory: apps/web
+        run: npm audit --omit=dev --audit-level=moderate

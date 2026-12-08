@@ -15,7 +15,7 @@ import unicodedata
 from typing import Any
 
 from app.modules.pi import constitution_langs as langs
-from app.modules.pi import industry_packs
+from app.modules.pi import industry_packs, script_words
 
 KEEP = 24  # closed slots kept per conversation
 SAME = 0.6  # share of shared content words that makes two questions the same slot
@@ -88,10 +88,10 @@ def words(question: str) -> frozenset[str]:
         if re.fullmatch(r"[a-zÀ-ɏ']+", token):  # Latin: fold accents, drop stop words
             word = industry_packs._fold(token)
             if len(word) >= 3 and word not in STOP and re.fullmatch(r"[a-z]+", word):
-                stem = industry_packs._stem(word)
+                stem = script_words.english_stem(word)
                 found.add(CONCEPTS.get(stem, stem))
         elif len(token) >= 3 and token not in STOP_OTHER_SCRIPT:
-            found.add(industry_packs._arabic_stem(token.replace("‌", "")))
+            found.add(script_words.arabic_stem(token.replace("‌", "")))
     return frozenset(found)
 
 

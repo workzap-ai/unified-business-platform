@@ -97,7 +97,10 @@ def open_markers(root: Path) -> dict[str, int]:
     return dict(sorted(counts.items(), key=lambda kv: -kv[1]))
 
 
-IGNORED_REFS = (".env", ".venv/", "node_modules/", ".cache/", ".next/")
+IGNORED_REFS = (".env", ".venv/", "node_modules/", ".cache/", ".next/", "snapshot/")
+# Things a doc may name that are not committed on purpose: the spec PDFs, local env files, test
+# result files and a "00NN" style placeholder.
+NOT_COMMITTED = re.compile(r"\.pdf$|\.env(\.\w+)?$|results\.xml$|00NN")
 
 
 def stale_doc_refs(root: Path) -> list[dict[str, str]]:
@@ -111,7 +114,7 @@ def stale_doc_refs(root: Path) -> list[dict[str, str]]:
         for target in sorted(set(DOC_PATH.findall(read(doc)))):
             if re.search(r"[*<>{}$]|^https?:|\.\.\.", target) or target.startswith("~"):
                 continue
-            if target.endswith(".env") or target.startswith(IGNORED_REFS):
+            if NOT_COMMITTED.search(target) or target.startswith(IGNORED_REFS):
                 continue
             wanted = target.removeprefix("./")
             if (root / wanted).exists() or any(

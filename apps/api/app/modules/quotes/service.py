@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import Page, Pagination
@@ -11,7 +11,7 @@ from app.modules.audit.service import record
 from app.modules.business_settings.service import get_settings_row
 from app.modules.catalog.service import CatalogService
 from app.modules.customers.models import Customer
-from app.modules.customers.service import log_activity
+from app.modules.customers.service import customer_names, log_activity
 from app.modules.quotes.models import Quote, QuoteLine
 from app.modules.quotes.schemas import (
     QuoteCreate,
@@ -86,14 +86,7 @@ class QuoteService:
         return Page(items=items, total=total, page=page.page, page_size=page.page_size)
 
     async def _names(self, ids: set[UUID]) -> dict[UUID, str]:
-        if not ids:
-            return {}
-        rows = await self.session.execute(
-            select(Customer.id, Customer.name).where(
-                self.customers.predicate(), Customer.id.in_(ids)
-            )
-        )
-        return {i: n for i, n in rows}
+        return await customer_names(self.session, self.customers, ids)
 
     async def detail(self, quote_id: UUID) -> QuoteDetail:
         quote = await self.quotes.get(quote_id)

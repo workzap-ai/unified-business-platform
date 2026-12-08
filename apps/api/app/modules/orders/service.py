@@ -14,7 +14,7 @@ from app.modules.business_settings.service import get_settings_row
 from app.modules.catalog.models import CatalogProduct, CatalogVariant
 from app.modules.catalog.service import CatalogService
 from app.modules.customers.models import Customer
-from app.modules.customers.service import log_activity
+from app.modules.customers.service import customer_names, log_activity
 from app.modules.inventory.service import InventoryService
 from app.modules.orders.models import Order, OrderLine
 from app.modules.orders.schemas import (
@@ -123,14 +123,7 @@ class OrderService:
         self.quote_lines = WorkspaceRepository(session, QuoteLine, scope)
 
     async def _names(self, ids: set[UUID]) -> dict[UUID, str]:
-        if not ids:
-            return {}
-        rows = await self.session.execute(
-            select(Customer.id, Customer.name).where(
-                self.customers.predicate(), Customer.id.in_(ids)
-            )
-        )
-        return {i: n for i, n in rows}
+        return await customer_names(self.session, self.customers, ids)
 
     async def search(
         self,

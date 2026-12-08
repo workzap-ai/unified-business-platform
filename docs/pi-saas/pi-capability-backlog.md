@@ -124,7 +124,7 @@ Categories: **CD** confirmed defect (behaviour contradicts what the code or UI p
 - **What is wrong.** The audit page lets you filter by outcome `denied`, but forbidden business actions produce no event.
 - **Who and evidence.** Admins investigating abuse. `core/exceptions.py:82-85` (the 403 handler writes nothing);
   `outcome="denied"` is written only at `auth/service.py:199,254` and `pi_saas/connections.py:381`; UI filter in
-  `web/features/admin/audit-page.tsx` (outcome select) and `audit/routes.py:42`.
+  `apps/web/src/features/admin/audit-page.tsx` (outcome select) and `audit/routes.py:42`.
 - **Root cause.** Permission failure is raised in many places and nothing observes it.
 - **Smallest safe fix.** In `WorkspaceScope.require` callers' common path (`access/dependencies.py:117-125` for declarative checks) record one `denied` audit event per (user, action, minute) using the existing `record()` on a separate short transaction; do not record for read routes unless desired.
 - **Better long-term fix.** A single authorisation-failure hook with throttling and a "security" view in the audit page.
@@ -237,7 +237,7 @@ Categories: **CD** confirmed defect (behaviour contradicts what the code or UI p
 
 ### BL-14 (UF): duplicate departments pages
 
-- **What is wrong.** `web/features/hr/departments-page.tsx` (367 lines) and `web/features/admin/departments-page.tsx` (242 lines) duplicate one dataset.
+- **What is wrong.** `apps/web/src/features/hr/departments-page.tsx` (367 lines) and `apps/web/src/features/admin/departments-page.tsx` (242 lines) duplicate one dataset.
 - **Who and evidence.** Maintainers and users (different capabilities). The two page entries `web/app/(app)/hr/departments/page.tsx`, `settings/departments/page.tsx`.
 - **Root cause.** Built for two nav areas.
 - **Smallest safe fix.** Make the HR page import the admin component (or the reverse), keep both routes.

@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import replace
 from functools import lru_cache
 
-from app.modules.pi import industry_packs, solutions
+from app.modules.pi import industry_packs, script_words, solutions
 
 STOP = frozenset(
     "the and for with from are was were been our your this that they them their have has had does did"
@@ -36,7 +36,7 @@ WEIGHT_BLIND = 3.0  # the same, when the pack scores found no trade at all  # ov
 
 def _tokens(text: str) -> set[str]:
     words = re.findall(r"[a-z]{3,}", industry_packs._fold(text))
-    return {industry_packs._stem(w) for w in words if w not in STOP}
+    return {script_words.english_stem(w) for w in words if w not in STOP}
 
 
 @lru_cache(maxsize=1)

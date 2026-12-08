@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, literal_column, or_
+from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,18 @@ from app.shared.scope import WorkspaceScope
 from app.shared.workspace_repository import WorkspaceRepository, like_pattern, to_page
 
 ACTIVITY_INSERT_ORDER: Any = literal_column("customer_activities.ctid")
+
+
+async def customer_names(
+    session: AsyncSession, customers: WorkspaceRepository[Customer], ids: set[UUID]
+) -> dict[UUID, str]:
+    """The names of these customers (in this workspace only), for listing screens."""
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(Customer.id, Customer.name).where(customers.predicate(), Customer.id.in_(ids))
+    )
+    return {i: n for i, n in rows}
 
 
 async def log_activity(

@@ -87,6 +87,19 @@ jobs:
       - run: pipx run pip-audit --strict --disable-pip -r apps/api/requirements.lock
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/web
+  repo-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Read-only scan. Fails only for a possible secret outside test files; the rest is advice,
+      # shown in the job summary.
+      - run: python apps/api/scripts/repo_health.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash {0}
+      - run: python apps/api/scripts/repo_health.py > /dev/null
   containers:
     runs-on: ubuntu-latest
     timeout-minutes: 30
