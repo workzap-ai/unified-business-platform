@@ -37,6 +37,7 @@ from app.modules.pi import (
     context_memory,
     context_memory_types,
     decisions,
+    engagement,
     execution_hooks,
     expert_advisor,
     figure_correction,
@@ -1291,6 +1292,7 @@ def system_for(context: dict[str, Any]) -> str:
             + (commitments.SYSTEM_LINE if context.get("owner_promises") else "")
             + (web_research.SYSTEM_LINE if context.get("research") else "")
             + (personalise.SYSTEM_LINE if context.get("owner_style") else "")
+            + (engagement.SYSTEM_LINE if context.get("engagement") else "")
             + (reference.SYSTEM_LINE if context.get("reference_hint") else "")
             + think_prompt.block(context)
         )
@@ -4849,6 +4851,12 @@ async def prepare_context(
             [m.body or "" for m in reversed(rows) if m.sender_type == "ai"],
             str((known_block or {}).get("name") or ""),
         )
+    engagement_signals: dict[str, Any] = {}
+    if engagement.enabled(policy.response_rules) and flow.brain_mode(policy.response_rules):
+        engagement_signals = engagement.signals(
+            message.body or "",
+            [m.body or "" for m in reversed(rows) if m.sender_type == "ai"],
+        )
     reference_note = (
         reference.hint(reference.resolve(message.body or "", noted))
         if reference.enabled(policy.response_rules) and flow.brain_mode(policy.response_rules)
@@ -4919,6 +4927,7 @@ async def prepare_context(
             **({"stated_facts": stated_block} if stated_block else {}),
             **({"owner_promises": promise_lines} if promise_lines else {}),
             **({"owner_style": owner_style} if owner_style else {}),
+            **({"engagement": engagement_signals} if engagement_signals else {}),
             **({"reference_hint": reference_note} if reference_note else {}),
             **industry,
             **solution_lint_context(industry, policy, conversation),
