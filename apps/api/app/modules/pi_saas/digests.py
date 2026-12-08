@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.customers.models import Customer
 from app.modules.notifications.service import notify
+from app.modules.pi import research_watch
 from app.modules.pi.configuration import settings_row
 from app.modules.pi.models import PiAgentRun, PiConversation, PiHandoff, PiMessage
 from app.modules.pi.policy import zone
@@ -127,6 +128,11 @@ async def business_metrics(
         extra = await still_open.collect(session, scope)
         if extra:
             metrics["still_open"] = extra
+    rules = (await settings_row(session, scope)).response_rules
+    if research_watch.enabled(rules):
+        found = research_watch.recent(await research_watch.load(session, scope.tenant_id))
+        if found:
+            metrics["research_watch"] = found
     return metrics
 
 
@@ -157,6 +163,7 @@ def digest_text(name: str, start: date, metrics: dict[str, Any]) -> str:
     if todo:
         lines.append("Waiting for you: " + ", ".join(todo) + ".")
     lines += still_open.lines(m.get("still_open"))
+    lines += research_watch.lines(m.get("research_watch"))
     return "\n".join(lines)
 
 

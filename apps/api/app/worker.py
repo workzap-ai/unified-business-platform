@@ -17,6 +17,7 @@ from app.modules.pi.check_in import sweep_check_ins
 from app.modules.pi.followups import sweep_followups
 from app.modules.pi.knowledge_jobs import index_document, sweep_knowledge
 from app.modules.pi.live_events import heartbeat as events_heartbeat
+from app.modules.pi.research_watch import sweep as sweep_research_watch
 from app.modules.pi.runtime import process_pi_event, send_pi_message, sweep_pi
 from app.modules.pi.semantic import embed_document
 from app.modules.pi.session_snapshot import sweep_session_snapshots
@@ -68,6 +69,7 @@ JOB_FUNCTIONS: dict[str, Callable[..., Awaitable[Any]]] = {
     "pi_health_heal": pi_health_heal,
     "pi_health_self_test": pi_health_self_test,
     "pi_drift_check": pi_drift_check,
+    "pi_research_watch": sweep_research_watch,
     # Team board: the team's real work becomes cards (every 2 minutes).
     "sweep_team_board": sweep_team_board,
     # Team alerts on WhatsApp: a card given to someone; cards due within the hour.
@@ -139,6 +141,7 @@ class WorkerSettings:
         cron(pi_health_heal, minute=set(range(3, 60, 5)), second=15, unique=True),
         cron(pi_health_self_test, minute={23}, second=0, unique=True),
         cron(pi_drift_check, hour={3}, minute={41}, second=0, unique=True),
+        cron(sweep_research_watch, hour={4}, minute={11}, second=0, unique=True),
         cron(sweep_team_board, minute=set(range(1, 60, 2)), second=25, unique=True),
         cron(remind_team_due, minute={6, 21, 36, 51}, second=35, unique=True),
         cron(remind_meetings, minute=set(range(1, 60, 5)), second=45, unique=True),

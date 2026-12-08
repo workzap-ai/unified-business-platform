@@ -80,6 +80,8 @@ def validate_section(section: str, value: Any) -> None:
                 "research_notes",
                 "commitments",
                 "proactive_digest",
+                "research_watch",
+                "watch_topics",
                 "web_research",
                 "personalise",
                 "engagement",
@@ -143,6 +145,13 @@ def validate_section(section: str, value: Any) -> None:
             ensure(type(brain.get("research_notes", False)) is bool)  # link provenance, opt-in
             ensure(type(brain.get("commitments", False)) is bool)  # owner promises, opt-in
             ensure(type(brain.get("proactive_digest", False)) is bool)  # digest block, opt-in
+            ensure(type(brain.get("research_watch", False)) is bool)  # weekly watch, opt-in
+            topics = brain.get("watch_topics", [])
+            ensure(
+                isinstance(topics, list)
+                and len(topics) <= 5
+                and all(isinstance(t, str) and 3 <= len(t) <= 80 for t in topics)
+            )
             ensure(type(brain.get("web_research", False)) is bool)  # autonomous research, opt-in
             ensure(type(brain.get("personalise", False)) is bool)  # pace and name, opt-in
             ensure(type(brain.get("engagement", False)) is bool)  # talk vs task, depth, opt-in
