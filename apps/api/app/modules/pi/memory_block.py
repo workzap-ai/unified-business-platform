@@ -115,6 +115,7 @@ SYSTEM_LINE = (
 )
 
 
+LEDGER_LIKE = r"fact\_%"  # stated-facts ledger rows (ledger.py): not profile facts
 NUMBER_ONLY = re.compile(r"^\d{1,9}(?:[.,]\d+)*$")  # a count or an amount, never a phone number
 
 
@@ -231,6 +232,7 @@ async def load(
             PiMemory.customer_id == conversation.customer_id,
             PiMemory.status == "active",
             PiMemory.kind.in_(("context", "preference")),
+            PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),  # the ledger has its own load
         )
         .order_by(PiMemory.created_at)
         .limit(60)
@@ -262,6 +264,7 @@ async def load(
                 PiMemory.environment_id == scope.environment_id,
                 PiMemory.status == "active",
                 PiMemory.kind == "context",
+                PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),
                 PiMemory.customer_id != conversation.customer_id,
                 Customer.business_id == customer.business_id,
                 Customer.shares_with_business.is_(True),
@@ -386,13 +389,23 @@ async def refresh(
 
 async def _prune_history(session: AsyncSession, mine: tuple[Any, ...]) -> None:
     count = await session.scalar(
-        select(func.count()).select_from(PiMemory).where(*mine, PiMemory.status == "archived")
+        select(func.count())
+        .select_from(PiMemory)
+        .where(
+            *mine,
+            PiMemory.status == "archived",
+            PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),
+        )
     )
     if int(count or 0) > MAX_ARCHIVED:
         oldest = list(
             await session.scalars(
                 select(PiMemory.id)
-                .where(*mine, PiMemory.status == "archived")
+                .where(
+                    *mine,
+                    PiMemory.status == "archived",
+                    PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),
+                )
                 .order_by(PiMemory.created_at)
                 .limit(int(count or 0) - MAX_ARCHIVED)
             )
@@ -427,14 +440,24 @@ async def retire(session: AsyncSession, scope: WorkspaceScope, customer_id: UUID
     )
 
 
-def memory_reply(block: dict[str, Any], language: str | None, fallback: str) -> str:
+def memory_reply(
+    block: dict[str, Any],
+    language: str | None,
+    fallback: str,
+    stated: dict[str, Any] | None = None,
+) -> str:
     """The honest answer to "what do you remember about me?" (R-MEM-05, R-PRIV-06), from the
     same block the model reads. Without facts it is the plain fixed line."""
     facts = facts_of(block)
-    if not facts:
+    if not facts and not stated:
         return fallback
     table = LABELS_UR if language == "roman_ur" else LABELS
-    listed = "; ".join(f"{table[k]}: {v}" for k, v in facts.items())
+    listed = "; ".join(
+        [
+            *(f"{table[k]}: {v}" for k, v in facts.items()),
+            *(f"{k.replace('_', ' ')}: {v}" for k, v in (stated or {}).items()),  # the ledger
+        ]
+    )
     if language == "roman_ur":
         return (
             f"Aap ne jo bataya wo mere paas hai: {listed}. Saath aap ke masail, documents aur "

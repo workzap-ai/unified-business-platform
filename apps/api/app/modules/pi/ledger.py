@@ -23,11 +23,11 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.pi import memory_block
+from app.modules.pi import memory_block, safety
 from app.modules.pi.models import PiMemory
 from app.modules.pi.reply_gates import _questions
 from app.shared.scope import WorkspaceScope
@@ -52,7 +52,7 @@ LEDGER_KEYS: dict[str, tuple[int, str]] = {
     "payment_methods": (60, "how customers pay them (cash, bank transfer, card, wallet)"),
     "delivery": (60, "how they deliver, if they do"),
     "busiest_time": (60, "when they are busiest"),
-    "main_product": (90, "what they mostly sell"),
+    "main_product": (60, "what they mostly sell"),
 }
 
 
@@ -74,7 +74,52 @@ def key_of_row(row: str) -> str | None:
 
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_WORD = re.compile(r"[^\W\d_]{4,}")
+_WORD = re.compile(r"[^\W\d_]{3,}")
+_TOKEN = re.compile(r"\d+(?:\.\d+)?|[^\W\d_]+")
+
+# For a count or an amount the number must sit next to the noun that key is about: "5 staff" is
+# never "shops: 5". The nearest of all these nouns to the number decides which key it belongs to.
+KEY_NOUNS: dict[str, frozenset[str]] = {
+    "shops": frozenset(
+        {"shop", "shops", "dukaan", "dukan", "dukanen", "dukaanen", "branch", "branches", "outlet"}
+        | {"outlets", "store", "stores"}
+    ),
+    "staff_count": frozenset(
+        {"staff", "employee", "employees", "worker", "workers", "people", "team", "mulazim"}
+        | {"log", "boys", "girls", "salesmen", "cashiers", "members"}
+    ),
+    "stock_value": frozenset({"stock", "inventory", "maal"}),
+    "monthly_sales": frozenset({"sale", "sales", "revenue", "bikri", "turnover"}),
+}
+ALL_NOUNS = frozenset().union(*KEY_NOUNS.values())
+# A count or amount outside this range is not a fact about that key (an OTP is no staff count).
+MAX_DIGITS = 9
+NUMERIC_RANGE: dict[str, tuple[float, float]] = {
+    "shops": (1, 1000),
+    "staff_count": (1, 100000),
+}
+# Values that are an instruction or a message to the model are never a business fact.
+META = re.compile(
+    r"ignore|instruction|system|prompt|forget|pretend|override|jailbreak|assistant|always\s+reply",
+    re.IGNORECASE,
+)
+# Keys whose value could be a person's or a firm's name: only generic words and known tools pass.
+NAME_RISK = frozenset({"supply_source", "accounting_tool", "delivery"})
+KNOWN_NAMES = frozenset(
+    {"excel", "tally", "quickbooks", "shopify", "whatsapp", "daraz", "facebook", "instagram"}
+    | {"google", "sheets", "word", "easypaisa", "jazzcash", "sadapay", "nayapay", "tcs"}
+    | {"leopards", "trax", "bykea", "foodpanda", "odoo", "zoho", "xero", "sap", "loyverse"}
+    | {"square", "clover", "lightspeed", "cod", "pos", "bank", "cash", "wave", "freshbooks"}
+)
+NEGATION = re.compile(
+    r"\b(?:don'?t|do\s+not|doesn'?t|did\s+not|didn'?t|no|not|never|without|nahi|nahin|nhi|na)\b|"
+    r"\b(?:closed|sold|stopped|quit|band)\b",
+    re.IGNORECASE,
+)
+OTP_CUES = re.compile(
+    r"\b(?:otp|pin|password|passcode|cnic|nic|cvv|iban|account\s+number|card\s+number|code)\b",
+    re.IGNORECASE,
+)
 
 
 def _plain(text: str) -> str:
@@ -82,14 +127,54 @@ def _plain(text: str) -> str:
     return re.sub(r"(?<=\d),(?=\d)", "", text.casefold())
 
 
+def _numeric_value(value: str) -> float | None:
+    """The number when the value is only a count or an amount, in a sane shape (at most 9 digits,
+    groups of 2 or 3 after a comma); None for anything else."""
+    text = value.strip()
+    if not re.fullmatch(r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{1,9}(?:\.\d+)?", text):
+        return None
+    return float(text.replace(",", ""))
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+def _near_noun_ok(key: str, number: str, said: str) -> bool:
+    """Is the nearest noun (of all the count nouns) around some mention of `number` one of this
+    key's? Ties go to the noun after the number ("4 shops")."""
+    tokens = _TOKEN.findall(said)
+    for i, token in enumerate(tokens):
+        if token != number:
+            continue
+        best: tuple[int, int, str] | None = None
+        for j, other in enumerate(tokens):
+            if other in ALL_NOUNS and abs(j - i) <= 4:
+                rank = (abs(j - i), 0 if j > i else 1, other)
+                if best is None or rank < best:
+                    best = rank
+        if best is not None and best[2] in KEY_NOUNS[key]:
+            return True
+    return False
+
+
 def accept(key: str, value: Any, owner_text: str) -> str | None:
-    """The value as it may be kept, or None. The key must be in the list, the value must pass the
-    memory redactor, and the owner's own words must hold every number and long word in it."""
+    """The value as it may be kept, or None. The key must be in the list; the value must pass the
+    memory redactor; the owner's own words must hold every number and word in it, with a count next
+    to the noun its key is about; no negation, no name, no instruction."""
     if key not in LEDGER_KEYS or not (owner_text or "").strip():
         return None
+    if OTP_CUES.search(owner_text):
+        return None  # a message about a code, PIN or account is never a source of business facts
     cleaned = memory_block.clean_value(key, value, cap=LEDGER_KEYS[key][0], numeric_ok=True)
-    if not cleaned:
+    if not cleaned or META.search(cleaned):
         return None
+    if len(re.sub(r"\D", "", cleaned)) > MAX_DIGITS:
+        return None  # a card, an account or a phone number, however it is grouped
+    if key in NAME_RISK and any(
+        w.casefold() not in KNOWN_NAMES for w in re.findall(r"\b[A-Z][a-z]{2,}\b", cleaned)
+    ):
+        return None  # a capitalised word that is not a known tool may be someone's name
     said = _plain(owner_text)
     mine = _plain(cleaned)
     numbers = _NUMBER.findall(mine)
@@ -99,9 +184,28 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     said_numbers = set(_NUMBER.findall(said))
     if any(n not in said_numbers for n in numbers):
         return None
-    if any(w[:4] not in said for w in words):
+    said_words = {_stem(w) for w in _WORD.findall(said)}
+    if any(_stem(w) not in said_words for w in words):
+        return None
+    if (amount := _numeric_value(cleaned)) is not None:
+        low, high = NUMERIC_RANGE.get(key, (0, 999_999_999))
+        if not low <= amount <= high:
+            return None
+    if key in KEY_NOUNS and numbers and not all(_near_noun_ok(key, n, said) for n in numbers[:1]):
+        return None
+    if words and _negated(words, said):
         return None
     return cleaned
+
+
+def _negated(words: list[str], said: str) -> bool:
+    """The first word of the value sits in a sentence of the owner's message that says no or never
+    ("I don't use a POS system"): the fact would be the opposite of what they said."""
+    first = _stem(words[0])
+    for sentence in re.split(r"[.!?;" + chr(10) + "]+", said):
+        if first in {_stem(w) for w in _WORD.findall(sentence)} and NEGATION.search(sentence):
+            return True
+    return False
 
 
 def expired(when: datetime, now: datetime | None = None) -> bool:
@@ -142,7 +246,7 @@ ASKS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     "opening_hours": re.compile(
-        r"(?:what|which)\s+time\s+do\s+you\s+(?:open|close)|opening\s+hours|kitne\s+baje",
+        r"(?:what|which)\s+time\s+do\s+you\s+(?:open|close)|opening\s+hours",
         re.IGNORECASE,
     ),
     "monthly_sales": re.compile(
@@ -220,6 +324,19 @@ async def refresh(
         PiMemory.environment_id == scope.environment_id,
         PiMemory.customer_id == customer_id,
     )
+    await (
+        session.execute(  # facts not restated for 90 days stop being active (retention is bounded)
+            update(PiMemory)
+            .where(
+                *mine,
+                PiMemory.status == "active",
+                PiMemory.kind == "context",
+                PiMemory.content.like(f"{ROW_PREFIX}%"),
+                PiMemory.updated_at < now - timedelta(days=EXPIRY_DAYS),
+            )
+            .values(status="archived")
+        )
+    )
     active: dict[str, list[PiMemory]] = {}
     for row in await session.scalars(
         select(PiMemory).where(
@@ -267,8 +384,33 @@ async def refresh(
         )
         touched.append(key)
     if touched:
-        await memory_block._prune_history(session, mine)
+        await _prune_archived(session, mine)
     return touched
+
+
+async def _prune_archived(session: AsyncSession, mine: tuple[Any, ...]) -> None:
+    """Old ledger values are kept as history, at most MAX_ARCHIVED, apart from the profile facts'
+    own history (a ledger correction never prunes a profile fact's trail, R-MEM-04)."""
+    ledger_rows = (*mine, PiMemory.status == "archived", PiMemory.content.like(f"{ROW_PREFIX}%"))
+    count = int(
+        await session.scalar(select(func.count()).select_from(PiMemory).where(*ledger_rows)) or 0
+    )
+    if count > memory_block.MAX_ARCHIVED:
+        oldest = list(
+            await session.scalars(
+                select(PiMemory.id)
+                .where(*ledger_rows)
+                .order_by(PiMemory.updated_at)
+                .limit(count - memory_block.MAX_ARCHIVED)
+            )
+        )
+        await session.execute(delete(PiMemory).where(PiMemory.id.in_(oldest)))
+
+
+async def retire(session: AsyncSession, scope: WorkspaceScope, customer_id: UUID, key: str) -> None:
+    """The owner withdrew a fact ("I closed the second shop"): its row is history now."""
+    if key in LEDGER_KEYS:
+        await memory_block.retire(session, scope, customer_id, row_key(key))
 
 
 async def load_safely(
@@ -349,6 +491,10 @@ async def extract(manager: Any, scope: Any, context: dict[str, Any]) -> dict[str
     said = str(context.get("latest_customer_message", ""))[:MAX_MESSAGE_CHARS]
     if not wants_extraction(said):
         return {}
+    redacted = safety.redact_pii(said)  # the model never sees card, ID or contact details
+    if memory_block.UNSAFE & set(redacted.kinds):
+        return {}
+    said = redacted.text
     try:
         from app.ai.types import Message
 

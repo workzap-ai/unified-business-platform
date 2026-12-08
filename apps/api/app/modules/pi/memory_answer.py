@@ -240,4 +240,9 @@ def answer(context: dict[str, Any], language: str | None, fallback: str) -> str:
     said = reply(known, language, fallback)
     if said != fallback:
         return said
-    return memory_block.memory_reply(context.get("what_i_know") or {}, language, fallback)
+    return memory_block.memory_reply(
+        context.get("what_i_know") or {},
+        language,
+        fallback,
+        stated=context.get("stated_facts"),  # S6 ledger facts are kept, so said
+    )

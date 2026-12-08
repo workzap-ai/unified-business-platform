@@ -106,3 +106,63 @@ async def test_erasing_the_customer_removes_the_ledger_rows(api, business_db, mo
     await business_db.commit()
     assert not await rows(business_db, customer_id)
     await pi.close()
+
+
+async def test_an_expired_fact_is_archived_by_the_next_write_so_retention_is_bounded(
+    api, business_db, monkeypatch
+):
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    old = datetime.now(UTC) - timedelta(days=100)
+    await ledger.refresh(business_db, scope, customer_id, {"shops": "4"}, None, now=old)
+    await ledger.refresh(business_db, scope, customer_id, {"pos_tool": "Excel"}, None)
+    await business_db.commit()
+    assert "fact_shops: 4" in await rows(business_db, customer_id, "archived")
+    assert set(await rows(business_db, customer_id, "active")) == {"fact_pos_tool: Excel"}
+    await pi.close()
+
+
+async def test_ledger_history_is_pruned_apart_from_the_profile_facts_history(
+    api, business_db, monkeypatch
+):
+    from app.modules.pi import memory_block
+
+    adaptive(monkeypatch, said_turn)
+    pi = await workspace(api, business_db)
+    await say(pi, "I run a bakery in Lahore, my name is Ayesha", "led-p1")
+    await say(pi, "Actually we moved to Karachi", "led-p2")  # archives "location: Lahore"
+    customer_id = (await pi.conversation()).customer_id
+    scope = pi.scope()
+    for n in range(1, 36):  # 35 corrections of one ledger fact
+        await ledger.refresh(business_db, scope, customer_id, {"shops": str(n)}, None)
+    await business_db.commit()
+    archived_ledger = await rows(business_db, customer_id, "archived")
+    assert len(archived_ledger) <= memory_block.MAX_ARCHIVED
+    profile_history = {
+        m.content
+        for m in await business_db.scalars(
+            select(PiMemory).where(
+                PiMemory.customer_id == customer_id, PiMemory.status == "archived"
+            )
+        )
+    }
+    assert "location: Lahore" in profile_history  # a ledger correction never prunes it
+    await pi.close()
+
+
+async def test_the_profile_load_ignores_ledger_rows_even_when_there_are_many(
+    api, business_db, monkeypatch
+):
+    from app.modules.pi import memory_block
+
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    for key in ledger.LEDGER_KEYS:
+        await ledger.refresh(business_db, scope, customer_id, {key: "x1"}, None)
+    await business_db.commit()
+    known = await memory_block.load(business_db, scope, await pi.conversation(), None)
+    assert known.facts.get("name") == "Ayesha"
+    assert not any(k.startswith(ledger.ROW_PREFIX) for k in known.facts)
+    await pi.close()
