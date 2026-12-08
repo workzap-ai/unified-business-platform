@@ -76,6 +76,7 @@ CARRY_MAX_WORDS = 5  # ...or this few when it points back ("that", "wahi")
 RELEVANCE = 4.0  # how much matching the message weighs next to status and source
 RECENT = 0.25  # the most a newer date can add
 SAME = 0.85  # share of words two records must share to be the same thing said twice
+SAME_SIZE = 0.6  # and the shorter one must be at least this share of the longer one
 FUZZY_MIN = 0.5  # trigram overlap at which two different spellings count as one word
 FUZZY_LEN = 4  # shorter words are never matched loosely ("hai" must not meet "hain")
 
@@ -146,7 +147,9 @@ def credit(word: str, vocabulary: set[str]) -> float:
 
 
 def _similar(a: set[str], b: set[str]) -> bool:
-    return bool(a and b) and len(a & b) / min(len(a), len(b)) >= SAME
+    if not (a and b) or min(len(a), len(b)) / max(len(a), len(b)) < SAME_SIZE:
+        return False  # a short record inside a long one is its own record
+    return len(a & b) / min(len(a), len(b)) >= SAME
 
 
 def carry_query(text: str, previous: Sequence[str]) -> str:

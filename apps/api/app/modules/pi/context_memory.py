@@ -104,7 +104,8 @@ def _safe(text: Any, size: int) -> str:
     try:
         value = safety.redact_pii(value).text
     except Exception:  # noqa: BLE001 - redaction must never take the read down
-        pass
+        logger.warning("memory text dropped: redaction failed")
+        return ""  # fail closed: never pass on text that was not redacted
     return _cap(value, size)
 
 

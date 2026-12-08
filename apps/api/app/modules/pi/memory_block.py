@@ -34,7 +34,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.customers.models import Customer
-from app.modules.pi import safety
+from app.modules.pi import safety, third_party
 from app.modules.pi.constitution import QUESTION_MARKS, REASK_FIELDS, _sentences
 from app.modules.pi.models import PiConversation, PiMemory
 from app.shared.scope import WorkspaceScope
@@ -60,6 +60,11 @@ FACTS: tuple[tuple[str, int, str], ...] = (
 FACT_CAP = {key: cap for key, cap, _ in FACTS}
 BUSINESS_KEYS = frozenset(key for key, _, level in FACTS if level == "business")
 PREFERENCES = ("language", "voice_notes")
+# Free-text keys, where the owner may mention a third party by name. The identity keys (name,
+# business_name, role, location, website) are the owner's own words and stay as they said
+# them: `third_party.protect` would turn "Mr Khan" into "a person" and "Boss Burgers" into
+# "Boss".
+THIRD_PARTY_KEYS = frozenset({"goal", "current_tools", "channels", "business_type"})
 LABELS = {
     "name": "your name",
     "role": "your role",
@@ -136,7 +141,9 @@ def clean_value(
     redacted = safety.redact_pii(text)
     if UNSAFE & set(redacted.kinds):
         return None
-    text = " ".join(redacted.text.split())
+    # a role, never a third party's name, in free text that is read back every turn
+    kept = third_party.protect(redacted.text) if key in THIRD_PARTY_KEYS else redacted.text
+    text = " ".join(kept.split())
     if not text or (PLACEHOLDER.search(text) and not numeric):
         return None
     if key == "name" and (len(text.split()) > 3 or any(c.isdigit() for c in text)):
@@ -348,6 +355,15 @@ async def refresh(
         PiMemory.environment_id == scope.environment_id,
         PiMemory.customer_id == conversation.customer_id,
     )
+    # Two turns of one customer must not both read "no active row" and both write one:
+    # one writer per customer at a time, released when the transaction ends.
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtextextended(f"pi_memory:{conversation.customer_id}", 0)
+            )
+        )
+    )
     active: dict[tuple[str, str], list[PiMemory]] = {}
     for row in await session.scalars(
         select(PiMemory).where(
@@ -434,7 +450,7 @@ async def retire(session: AsyncSession, scope: WorkspaceScope, customer_id: UUID
             PiMemory.environment_id == scope.environment_id,
             PiMemory.customer_id == customer_id,
             PiMemory.status == "active",
-            PiMemory.content.like(f"{key}: %"),
+            PiMemory.content.startswith(f"{key}: ", autoescape=True),  # `_` is no wildcard
         )
         .values(status="archived")
     )

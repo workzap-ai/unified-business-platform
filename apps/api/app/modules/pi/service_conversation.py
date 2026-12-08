@@ -104,6 +104,7 @@ from app.modules.pi import (
     taxonomy,
     think_plan,
     think_prompt,
+    third_party,
     turn_coverage,
     turn_state,
     value_line,
@@ -164,6 +165,12 @@ LANGUAGE_NAMES = {
     "arabic": "ar",
     "hindi": "hi",
 }
+
+
+def clean_summary(summary: str) -> str:
+    """A conversation summary as it may be kept: it is read back to the model every turn, so it
+    passes the redactor (card, ID, phone, email) and keeps third parties as roles, never names."""
+    return third_party.protect(safety.redact_pii(summary).text)
 
 
 CHAT_KNOWN_LIMIT = 40  # records of the memory bundle that go into the model context
@@ -7718,9 +7725,7 @@ async def save_service_turn(
     # Brain mode: the summary is read back to the model every turn, so it passes the redactor
     # (roles, never a third party's name or contact details) before it is kept.
     conversation.summary = (
-        safety.redact_pii(turn.summary).text
-        if flow.brain_mode(policy.response_rules)
-        else turn.summary
+        clean_summary(turn.summary) if flow.brain_mode(policy.response_rules) else turn.summary
     )
     conversation.summary_message_count += 1
     conversation.language = turn.language
