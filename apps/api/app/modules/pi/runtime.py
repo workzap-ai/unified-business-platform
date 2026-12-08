@@ -1539,6 +1539,43 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
                 )
                 message.media = {**message.media, "links": links}
                 await session.commit()
+            elif "research" not in message.media:
+                # Autonomous research (opt-in, needs a search key): a question about an outside
+                # product or API is looked up in official sources first, within the budgets.
+                from app.modules.pi import web_research
+
+                if web_research.enabled(policy.response_rules, ctx["settings"]):
+                    brief = dict(conversation.service_brief or {})
+                    notes, used = await latency.timed(
+                        "research.web",
+                        web_research.run(
+                            outbound=OutboundClient(
+                                ctx["settings"],
+                                ctx["http"],
+                                resolver=ctx.get("integration_resolver"),
+                            ),
+                            manager=build_llm_manager(
+                                ctx["settings"], ctx["http"], ctx["sessions"]
+                            ),
+                            scope=scope,
+                            redis=ctx.get("redis"),
+                            settings=ctx["settings"],
+                            message=body,
+                            conversation_id=conversation_id,
+                            searches_so_far=int(brief.get("web_research_searches") or 0),
+                            alias=str(policy.ai_config.get("router_alias", "fast")),
+                        ),
+                    )
+                    if used:
+                        conversation.service_brief = {
+                            **brief,
+                            "web_research_searches": int(brief.get("web_research_searches") or 0)
+                            + used,
+                        }
+                    if notes:
+                        message.media = {**message.media, "research": notes}
+                    if used or notes:
+                        await session.commit()
         if service_discovery and brain_on and message.message_type in ("text", "audio") and body:
             # a request for a fix in a language or wording the phrase banks lack (Book 2, Part 5)
             from app.modules.pi import ask_classifier

@@ -186,3 +186,48 @@ async def test_a_recent_change_of_an_amount_shows_the_earlier_value_and_old_ones
     later = now + timedelta(days=ledger.CHANGE_DAYS + 1)  # no longer news: just the current fact
     assert await ledger.earlier_values(business_db, scope, customer_id, found, later) == {}
     await pi.close()
+
+
+async def test_commitments_are_kept_closed_expired_capped_and_erased(api, business_db, monkeypatch):
+    from app.modules.pi import commitments
+
+    pi = await workspace(api, business_db)
+    customer_id = await customer_of(pi, business_db, monkeypatch)
+    scope = pi.scope()
+    now = datetime.now(UTC)
+    await commitments.refresh(business_db, scope, customer_id, ["send the logo"], [], None, now=now)
+    await commitments.refresh(business_db, scope, customer_id, ["send the logo"], [], None, now=now)
+    open_now = await commitments.load(business_db, scope, customer_id, now)
+    assert [t for _, t, _ in open_now] == [
+        "send the logo"
+    ]  # the same promise is renewed, not doubled
+    assert await ledger.load(business_db, scope, customer_id) == {}  # not a ledger fact
+    from app.modules.pi import memory_block
+
+    known = await memory_block.load(business_db, scope, await pi.conversation(), None)
+    assert not any("promise" in k for k in known.facts)  # not a profile fact either
+
+    await commitments.refresh(business_db, scope, customer_id, [], ["send the logo"], None, now=now)
+    assert await commitments.load(business_db, scope, customer_id, now) == []  # closed
+    assert any("send the logo" in c for c in await rows(business_db, customer_id, "archived"))
+
+    for i, text in enumerate(["first job", "second job", "third job", "fourth job"]):
+        await commitments.refresh(
+            business_db, scope, customer_id, [text], [], None, now=now + timedelta(minutes=i)
+        )
+    kept = [t for _, t, _ in await commitments.load(business_db, scope, customer_id, now)]
+    assert kept == ["fourth job", "third job", "second job"]  # at most three, newest first
+
+    later = now + timedelta(days=commitments.OPEN_DAYS + 1)
+    assert (
+        await commitments.load(business_db, scope, customer_id, later) == []
+    )  # two weeks, then history
+    stranger = WorkspaceScope(
+        tenant_id=uuid4(), environment_id=scope.environment_id, permissions=scope.permissions
+    )
+    assert await commitments.load(business_db, stranger, customer_id, now) == []
+    await business_db.commit()
+    await erase_customer(business_db, scope, customer_id)
+    await business_db.commit()
+    assert not await rows(business_db, customer_id)
+    await pi.close()

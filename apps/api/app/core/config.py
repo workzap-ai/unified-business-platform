@@ -159,6 +159,11 @@ class Settings(BaseSettings):
     # Meeting bot provider (Recall.ai): pi joins a Zoom/Meet/Teams call. Empty key = feature
     # unavailable. The webhook secret ("whsec_...") signs the provider's callbacks; without it the
     # callback route refuses everything. Region = the Recall region the key was created in.
+    # Search keys for pi's autonomous research: Tavily first (TAVILY_API_KEY, 1,000 free credits a
+    # month), Brave as the fallback (BRAVE_SEARCH_API_KEY). With neither set, the
+    # brain.web_research setting does nothing.
+    tavily_api_key: SecretStr | None = None
+    brave_search_api_key: SecretStr | None = None
     recall_api_key: SecretStr | None = None
     recall_webhook_secret: SecretStr | None = None
     recall_region: Literal["us-west-2", "us-east-1", "eu-central-1", "ap-northeast-1"] = "us-west-2"

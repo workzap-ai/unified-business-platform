@@ -78,6 +78,9 @@ def validate_section(section: str, value: Any) -> None:
                 "small_talk",
                 "reference_hints",
                 "research_notes",
+                "commitments",
+                "web_research",
+                "personalise",
             }
             ensure(isinstance(brain, dict) and set(brain) <= {*TUNABLES, *flags})
             ensure(type(brain.get("learning_frozen", True)) is bool)
@@ -136,6 +139,9 @@ def validate_section(section: str, value: Any) -> None:
             ensure(type(brain.get("small_talk", False)) is bool)  # spec 2.0.1 small talk, opt-in
             ensure(type(brain.get("reference_hints", False)) is bool)  # "that project", opt-in
             ensure(type(brain.get("research_notes", False)) is bool)  # link provenance, opt-in
+            ensure(type(brain.get("commitments", False)) is bool)  # owner promises, opt-in
+            ensure(type(brain.get("web_research", False)) is bool)  # autonomous research, opt-in
+            ensure(type(brain.get("personalise", False)) is bool)  # pace and name, opt-in
             ensure(all(type(v) is int for k, v in brain.items() if k not in flags))
             served = brain.get("served_industries", [])  # regulated trades Workzap serves (7.N)
             ensure(isinstance(served, list) and set(served) <= set(REGULATED_TRADES))

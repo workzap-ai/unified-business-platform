@@ -16,7 +16,17 @@ BASE = {
 
 
 @pytest.mark.parametrize(
-    "flag", ["idea_link", "fact_ask", "list_guard", "stated_facts", "small_talk", "reference_hints", "research_notes"]
+    "flag",
+    [
+        "idea_link",
+        "fact_ask",
+        "list_guard",
+        "stated_facts",
+        "small_talk",
+        "reference_hints",
+        "research_notes",
+        "commitments",
+    ],
 )
 def test_the_flag_is_accepted_as_a_boolean(flag: str) -> None:
     validate_section("response_rules", {**BASE, "brain": {flag: True}})
@@ -24,7 +34,17 @@ def test_the_flag_is_accepted_as_a_boolean(flag: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "flag", ["idea_link", "fact_ask", "list_guard", "stated_facts", "small_talk", "reference_hints", "research_notes"]
+    "flag",
+    [
+        "idea_link",
+        "fact_ask",
+        "list_guard",
+        "stated_facts",
+        "small_talk",
+        "reference_hints",
+        "research_notes",
+        "commitments",
+    ],
 )
 @pytest.mark.parametrize("bad", ["yes", 1, None, "true"])
 def test_the_flag_is_refused_when_it_is_not_a_boolean(flag: str, bad: object) -> None:

@@ -32,6 +32,7 @@ from app.modules.pi import (
     brain_payments,
     brain_prompt,
     business,
+    commitments,
     constitution,
     context_memory,
     context_memory_types,
@@ -67,6 +68,7 @@ from app.modules.pi import (
     owner_asks,
     owner_intents,
     part19,
+    personalise,
     practical_solution,
     price_policy,
     problem_extract,
@@ -109,6 +111,7 @@ from app.modules.pi import (
     turn_state,
     value_line,
     warmup,
+    web_research,
 )
 from app.modules.pi import (
     critique as critique_mod,
@@ -402,6 +405,8 @@ class ServiceTurn(BaseModel):
         default=""
     )  # the idea the chat recommends (kept for the document)
     _new_facts: dict[str, str] = PrivateAttr(default_factory=dict)  # S6: stated facts, accepted
+    _new_promises: list[str] = PrivateAttr(default_factory=list)  # the owner's own promises
+    _done_promises: list[str] = PrivateAttr(default_factory=list)  # open ones they say are done
     _english: bool = PrivateAttr(default=False)  # an English list was written: translate it
     _free: bool = PrivateAttr(default=False)  # the ideas were the model's own, vetted
     _ideas_rejected: bool = PrivateAttr(default=False)  # its idea lines were not owner actions
@@ -1283,6 +1288,9 @@ def system_for(context: dict[str, Any]) -> str:
             + (owner_asks.SUGGEST_RULE if context.get("suggest_asked") else "")
             + (memory_block.SYSTEM_LINE if context.get("what_i_know") else "")
             + (ledger.SYSTEM_LINE if context.get("stated_facts") else "")
+            + (commitments.SYSTEM_LINE if context.get("owner_promises") else "")
+            + (web_research.SYSTEM_LINE if context.get("research") else "")
+            + (personalise.SYSTEM_LINE if context.get("owner_style") else "")
             + (reference.SYSTEM_LINE if context.get("reference_hint") else "")
             + think_prompt.block(context)
         )
@@ -1615,6 +1623,8 @@ async def brain_problems(
         context["quote_facts"] = True
     if ledger.enabled(policy.response_rules):  # S6, opt-in: the facts the owner stated
         context["stated_on"] = True
+    if commitments.enabled(policy.response_rules):  # opt-in: what the owner said they will do
+        context["promises_on"] = True
     if smalltalk.enabled(policy.response_rules):  # opt-in: one warm line for small talk
         context["small_talk"] = True
     if (policy.response_rules.get("brain") or {}).get("list_guard") is True:  # B1, opt-in
@@ -4818,6 +4828,27 @@ async def prepare_context(
             stated_facts,
             await ledger.earlier_safely(session, scope, conversation.customer_id, stated_facts),
         )
+    promise_lines: list[str] = []
+    if (
+        commitments.enabled(policy.response_rules)
+        and flow.brain_mode(policy.response_rules)
+        and conversation.customer_id is not None
+    ):
+        promise_lines = commitments.build(
+            await latency.timed(
+                "ctx.promises", commitments.load_safely(session, scope, conversation.customer_id)
+            )
+        )
+    owner_style: dict[str, Any] = {}
+    if personalise.enabled(policy.response_rules) and flow.brain_mode(policy.response_rules):
+        owner_style = personalise.hint(
+            [
+                *[m.body or "" for m in reversed(rows) if m.sender_type == "customer"],
+                message.body or "",
+            ],
+            [m.body or "" for m in reversed(rows) if m.sender_type == "ai"],
+            str((known_block or {}).get("name") or ""),
+        )
     reference_note = (
         reference.hint(reference.resolve(message.body or "", noted))
         if reference.enabled(policy.response_rules) and flow.brain_mode(policy.response_rules)
@@ -4886,6 +4917,8 @@ async def prepare_context(
             # First, so its place in the prompt never moves.
             **({"what_i_know": known_block} if known_block else {}),
             **({"stated_facts": stated_block} if stated_block else {}),
+            **({"owner_promises": promise_lines} if promise_lines else {}),
+            **({"owner_style": owner_style} if owner_style else {}),
             **({"reference_hint": reference_note} if reference_note else {}),
             **industry,
             **solution_lint_context(industry, policy, conversation),
@@ -4958,6 +4991,11 @@ async def prepare_context(
                     "text": (
                         m.body[:1500]
                         + ("\n" + link_note(m.media["links"]) if m.media.get("links") else "")
+                        + (
+                            "\n" + web_research.research_note(m.media["research"])
+                            if m.media.get("research")
+                            else ""
+                        )
                     ),
                 }
                 for m in reversed(rows)
@@ -4972,6 +5010,7 @@ async def prepare_context(
             "team_members": team,
             "latest_customer_message": message.body[:4000],
             "shared_links": (message.media or {}).get("links") or [],
+            **({"research": notes} if (notes := (message.media or {}).get("research")) else {}),
             "shared_documents": shared_documents(message, rows),
             "team_notes": team_notes,
             **reply_language(conversation, message, rows, known_language),
@@ -7369,6 +7408,14 @@ async def compose_service_turn_inner(
             turn._new_facts = await latency.timed(
                 "model.stated_facts", ledger.extract(manager, scope, context)
             )
+        if context.get("promises_on") and conversation.customer_id is not None:
+            said = str(context.get("latest_customer_message") or "")
+            open_now = commitments.open_from(context.get("owner_promises"))
+            if commitments.wants(said, bool(open_now)):
+                latency.count("model_calls")
+                turn._new_promises, turn._done_promises = await latency.timed(
+                    "model.promises", commitments.extract(manager, scope, said, open_now)
+                )
     if context.get("handback_notice") and not turn.request_human and turn._decision is None:
         short = safety.handback_reply(str(context.get("reply_language") or "en"))
         turn.reply = f"{short.rsplit('. ', 1)[0]}. {turn.reply}"
@@ -7652,6 +7699,15 @@ async def save_service_turn(
         if turn._new_facts and conversation.customer_id is not None:
             await ledger.refresh_safely(
                 session, scope, conversation.customer_id, turn._new_facts, message.id
+            )
+        if (turn._new_promises or turn._done_promises) and conversation.customer_id is not None:
+            await commitments.refresh_safely(
+                session,
+                scope,
+                conversation.customer_id,
+                turn._new_promises,
+                turn._done_promises,
+                message.id,
             )
         brief["asked_facts"] = list(
             dict.fromkeys(
