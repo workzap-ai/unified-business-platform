@@ -59,6 +59,7 @@ from app.modules.pi import (
     memory_answer,
     memory_block,
     memory_ledger,
+    memory_rank,
     open_items,
     open_requests,
     option_voice,
@@ -163,6 +164,29 @@ LANGUAGE_NAMES = {
     "arabic": "ar",
     "hindi": "hi",
 }
+
+
+CHAT_KNOWN_LIMIT = 40  # records of the memory bundle that go into the model context
+
+
+def _chat_known_records(
+    memory: Any, query: str = "", limit: int = CHAT_KNOWN_LIMIT
+) -> list[dict[str, Any]]:
+    """PS-8's records in the shape PS-5 reads: the ids a record carries become its `scope`.
+    The records are ranked for the owner's message and THEN cut to `limit`, so a relevant record far
+    down a long history is kept (T-210). The list goes to the model with every call, so it stays
+    bounded: with no query the order, and so the cut, is the bundle's own, as before."""
+    shaped = [
+        {
+            "source": r["source"],
+            "text": r["text"],
+            "kind": r.get("kind", ""),  # what the chat listing needs to label it
+            "status": r.get("status", ""),
+            "scope": {k: r[k] for k in ("tenant_id", "environment_id", "customer_id") if r.get(k)},
+        }
+        for r in context_memory.known_records(memory)
+    ]
+    return memory_rank.order(shaped, query)[:limit]
 
 
 def _fit(value: Any, limit: int) -> Any:
@@ -1755,20 +1779,9 @@ async def brain_problems(
         if not memory.erased:
             context["memory"] = {
                 # PS-8's records in the shape PS-5 reads: the ids it carries become its `scope`
-                "known": [
-                    {
-                        "source": r["source"],
-                        "text": r["text"],
-                        "kind": r.get("kind", ""),  # what the chat listing needs to label it
-                        "status": r.get("status", ""),
-                        "scope": {
-                            k: r[k]
-                            for k in ("tenant_id", "environment_id", "customer_id")
-                            if r.get(k)
-                        },
-                    }
-                    for r in context_memory.known_records(memory)[:40]
-                ],
+                "known": _chat_known_records(
+                    memory, (message.body if message is not None else "") or ""
+                ),
                 "already_known": context_memory.what_is_already_known(
                     memory, str(conversation.language or "en")
                 ),
@@ -5796,6 +5809,34 @@ STATUS_ASK = re.compile(
 )
 
 
+# A thank-you is not a status question even when it holds a status word: "acha ho gaya, shukriya"
+# says it is done, it does not ask where anything stands (T-213).
+THANKS_WORD = re.compile(
+    r"\b(?:thanks?|thank you|thx|shukr(?:iya|ia|iyah)|shukar|meh?r?bani|jazak(?:allah)?)\b",
+    re.IGNORECASE,
+)
+# What still makes a message a status question even inside a thank-you.
+STRONG_STATUS = re.compile(
+    r"\b(?:status|updates?|progress|where (?:are|is) (?:we|it|my)|any news|kahan tak|kab tak|"
+    r"kab milega|kab aaye?ga|paid hua|payment hui|proposal (?:kab|aaya)|invoice (?:kab|aaya)|"
+    r"kitna hua)\b",
+    re.IGNORECASE,
+)
+
+
+def is_status_ask(latest: str) -> bool:
+    """The customer asks where their projects stand. A thank-you with no question mark and no
+    real status wording is not that, even when it says "ho gaya" (it is done)."""
+    text = str(latest or "")
+    if not STATUS_ASK.search(text):
+        return False
+    thanks_only = THANKS_WORD.search(text) and not re.search(r"[?\u061f]", text)
+    about_theirs = re.search(r"\bkya hua\b", text, re.I) and re.search(
+        r"\b(?:mera|meri|mere)\b", text, re.I
+    )
+    return not (thanks_only and not (STRONG_STATUS.search(text) or about_theirs))
+
+
 LABELLED_STATUS = re.compile(r"\b(?:status|next step)\s*:", re.IGNORECASE)
 
 
@@ -5862,7 +5903,7 @@ def unasked_status(reply: str, context: dict[str, Any]) -> str | None:
     """A project status list the customer didn't ask for (they changed a requirement,
     asked about a meeting, asked for Roman Urdu...)."""
     latest = str(context.get("latest_customer_message", ""))
-    if STATUS_LIST.search(reply) and not STATUS_ASK.search(latest):
+    if STATUS_LIST.search(reply) and not is_status_ask(latest):
         return (
             "they didn't ask where their projects stand: don't list project statuses; "
             "answer exactly what their latest message says or asks"
@@ -5929,7 +5970,7 @@ def status_missed(reply: str, context: dict[str, Any]) -> str | None:
     """They asked where their projects stand and the reply names (almost) none of them."""
     deals = context.get("project_deals") or []
     latest = str(context.get("latest_customer_message", ""))
-    if not deals or not STATUS_ASK.search(latest) or MEETING_LINK.search(latest):
+    if not deals or not is_status_ask(latest) or MEETING_LINK.search(latest):
         return None
     named = sum(_named(reply, str(d.get("project") or "")) for d in deals)
     if named >= min(2, len(deals)):
@@ -5978,7 +6019,7 @@ def vague_status(reply: str, context: dict[str, Any]) -> str | None:
     """A status answer must cover each project asked about, or all for a general update."""
     deals_now = context.get("project_deals") or []
     latest = str(context.get("latest_customer_message", ""))
-    if not deals_now or not STATUS_ASK.search(latest):
+    if not deals_now or not is_status_ask(latest):
         return None
     from app.modules.pi_saas.customer_overview import _same
 
@@ -6302,7 +6343,7 @@ def too_long(reply: str, context: dict[str, Any]) -> str | None:
         return None  # A short request can explicitly ask for a detailed answer.
     if INFO_QUESTION.search(latest):
         return None  # "Tell me your services", "how does it work?": answer it properly.
-    if context.get("project_deals") and STATUS_ASK.search(latest):
+    if context.get("project_deals") and is_status_ask(latest):
         return None  # "Status?" needs one short line per project, even for several projects.
     bullets = sum(1 for line in reply.splitlines() if line.strip().startswith("•"))
     if len(reply) > 320 or (
@@ -7097,7 +7138,7 @@ async def compose_service_turn_inner(
         if bad := problems.check_ops(turn.problem_ops, known, replied, said_now):
             text = f"the problem notes are wrong: {bad}"
             problem = f"{text}, and also: {problem}" if problem else text
-    asks_status = bool(STATUS_ASK.search(str(context.get("latest_customer_message", ""))))
+    asks_status = is_status_ask(str(context.get("latest_customer_message", "")))
     if not turn.request_human and (missed_status := status_missed(turn.reply, context)):
         problem = f"{missed_status}, and also: {problem}" if problem else missed_status
     if context.get("pi_mode") == "brain" and context.get("burst_texts"):
