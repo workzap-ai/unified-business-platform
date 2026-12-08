@@ -59,6 +59,7 @@ GROUPS = (
     ("whatsapp", "WhatsApp (Kapso)"),
     ("addresses", "Public addresses"),
     ("ai", "AI providers and models"),
+    ("search", "Web search (pi autonomous research)"),
     ("payments", "Subscription payments (Stripe)"),
     ("email", "Platform email"),
     ("google", "Google Calendar app"),
@@ -70,6 +71,24 @@ GROUPS = (
 PROVIDERS = ("", "anthropic", "openai", "gemini", "groq")
 
 KEYS: tuple[Key, ...] = (
+    Key(
+        "TAVILY_API_KEY",
+        "search",
+        "Tavily search API key",
+        "secret",
+        "pi's first choice when it looks an outside product or API up in official sources "
+        "(only for workspaces that turn on web research). 1,000 free credits a month.",
+        "app.tavily.com → API keys.",
+        placeholder="tvly-...",
+    ),
+    Key(
+        "BRAVE_SEARCH_API_KEY",
+        "search",
+        "Brave Search API key",
+        "secret",
+        "pi's fallback when Tavily has no key or fails. $5 of free credit a month, then paid.",
+        "api-dashboard.search.brave.com → API keys.",
+    ),
     Key(
         "KAPSO_API_KEY",
         "whatsapp",
