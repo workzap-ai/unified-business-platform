@@ -94,6 +94,8 @@ KEY_NOUNS: dict[str, frozenset[str]] = {
 ALL_NOUNS = frozenset().union(*KEY_NOUNS.values())
 # A count or amount outside this range is not a fact about that key (an OTP is no staff count).
 MAX_DIGITS = 9
+# Keys whose value is a count or an amount; every other key must hold words and no long digit run.
+AMOUNT_KEYS = frozenset({"shops", "staff_count", "stock_value", "monthly_sales"})
 NUMERIC_RANGE: dict[str, tuple[float, float]] = {
     "shops": (1, 1000),
     "staff_count": (1, 100000),
@@ -214,6 +216,10 @@ def accept(key: str, value: Any, owner_text: str) -> str | None:
     cleaned = memory_block.clean_value(key, value, cap=LEDGER_KEYS[key][0], numeric_ok=True)
     if not cleaned or META.search(cleaned) or HONORIFIC.search(cleaned):
         return None
+    if key not in AMOUNT_KEYS and (
+        not re.search(r"[^\W\d_]", cleaned) or re.search(r"\d{5,}", cleaned)
+    ):
+        return None  # a bare or long number is a code or a reference, not this kind of fact
     if len(re.sub(r"\D", "", cleaned)) > MAX_DIGITS:
         return None  # a card, an account or a phone number, however it is grouped
     if key in NAME_RISK and any(

@@ -400,3 +400,24 @@ def test_generic_supply_and_delivery_values_still_pass() -> None:
         "supply_source", "wholesale market", "I buy from the wholesale market"
     ) == ("wholesale market")
     assert ledger.accept("delivery", "own riders", "we deliver with our own riders") == "own riders"
+
+
+# --- fifth review round (2026-12-08) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("payment_methods", "8472913", "I take payment on Jazzcash, it just sent me 8472913"),
+        ("pos_tool", "584930", "my Loyverse login code is 584930"),
+        ("delivery", "12345", "delivery ref 12345"),
+        ("opening_hours", "090000", "we open 090000"),
+    ],
+)
+def test_a_bare_or_long_number_is_not_stored_for_a_non_amount_key(key, value, said) -> None:
+    assert ledger.accept(key, value, said) is None
+
+
+def test_amounts_and_short_times_still_pass() -> None:
+    assert ledger.accept("monthly_sales", "2500000", "monthly sales are 2500000") == "2500000"
+    assert ledger.accept("opening_hours", "9am to 9pm", "we open 9am to 9pm") == "9am to 9pm"
