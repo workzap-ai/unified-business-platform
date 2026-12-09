@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +26,7 @@ from app.ai.manager import build_llm_manager
 from app.modules.access.dependencies import Scope, Session
 from app.modules.audit.service import record
 from app.modules.customers.models import Customer
+from app.modules.customers.service import CustomerService
 from app.modules.pi.configuration import settings_row
 from app.modules.pi.memory_ledger import redacted
 from app.modules.pi.service import require_pi
@@ -238,6 +239,17 @@ async def search(scope: Scope, session: Session, q: str) -> dict[str, Any]:
     )
     await session.commit()
     return {"items": items}
+
+
+@router.get("/customer-suggestions")
+async def customer_suggestions(
+    scope: Scope, session: Session, phone: str = Query(min_length=7, max_length=32)
+) -> dict[str, Any]:
+    """Existing customers that share this number. A suggestion for staff to confirm: it
+    never links a meeting and never creates a customer."""
+    await _gate(session, scope, "pi.meetings.record")
+    found = await CustomerService(session, scope).match_phone(phone)
+    return {"suggestions": [{"id": str(c.id), "name": c.name} for c in found]}
 
 
 @router.get("/{meeting_id}")

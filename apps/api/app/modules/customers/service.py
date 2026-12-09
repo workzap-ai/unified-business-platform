@@ -225,13 +225,35 @@ class CustomerService:
         rows = await self.session.scalars(self.customers.select().where(Customer.id.in_(ids)))
         return {c.id: c for c in rows}
 
+    async def match_phone(self, value: str) -> list[Customer]:
+        """Customers in this workspace whose phone or WhatsApp id equals the number.
+
+        Read-only: it never creates a customer. Used to suggest a link, never to make one.
+        """
+        try:
+            phone = normalize_phone(value)
+        except ValueError:
+            return []
+        if phone is None:
+            return []
+        digits = phone[1:]
+        rows = await self.session.scalars(
+            self.customers.select()
+            .where(or_(Customer.whatsapp_id == digits, Customer.phone == phone))
+            .order_by(Customer.created_at, Customer.id)
+            .limit(5)
+        )
+        return list(rows)
+
     async def resolve_whatsapp(self, wa_id: str, profile_name: str | None) -> tuple[Customer, bool]:
         """Find the customer for a WhatsApp sender in this workspace, creating one if new."""
         digits = "".join(ch for ch in wa_id if ch.isdigit())[:15]
         phone = normalize_phone("+" + digits)
-        existing = await self.customers.find(
-            or_(Customer.whatsapp_id == digits, Customer.phone == phone)
-        )
+        # An exact WhatsApp id always wins; the phone is only a fallback. Two different
+        # records can match (one by id, one by phone), so the choice must not be arbitrary.
+        existing = await self.customers.find(Customer.whatsapp_id == digits)
+        if existing is None:
+            existing = await self.customers.find(Customer.phone == phone)
         if existing is not None:
             if existing.whatsapp_id is None:
                 existing.whatsapp_id = digits
