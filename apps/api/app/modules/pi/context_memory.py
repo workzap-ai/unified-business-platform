@@ -1263,6 +1263,13 @@ async def _build(
         lambda: memory_ledger_read.read_decisions(session, scope, customer_id, lim.decisions),
         [],
     )
+    decisions += await _guard(
+        session,
+        "meeting_items",
+        unavailable,
+        lambda: memory_ledger_read.read_meeting_items(session, scope, customer_id, lim.decisions),
+        [],
+    )
     decisions.sort(key=lambda d: (d.at, d.kind, d.ref), reverse=True)
     if len(decisions) > lim.decisions:
         truncated.append("decisions")

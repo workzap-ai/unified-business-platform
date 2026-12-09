@@ -178,3 +178,59 @@ async def read_markers(
         )
         for r in rows
     }
+
+
+MEETING_KINDS = ("action", "next_step", "question")
+
+
+async def read_meeting_items(
+    session: AsyncSession, scope: WorkspaceScope, customer_id: UUID, size: int
+) -> list[DecisionItem]:
+    """What a reviewer approved from this customer's meetings, so the chat can continue it.
+
+    Only items the customer or staff actually *stated* (never an AI inference or estimate),
+    only after a reviewer approved them, and only from meetings linked to this customer.
+    Decisions and commitments reach the context through the ledger already, so they are not
+    read twice. Words were redacted when stored.
+    """
+    from app.modules.pi_meetings.models import PiMeeting, PiMeetingInsight
+
+    rows = (
+        await session.execute(
+            select(
+                PiMeetingInsight.id,
+                PiMeetingInsight.kind,
+                PiMeetingInsight.text,
+                PiMeetingInsight.edited_text,
+                PiMeetingInsight.reviewed_at,
+                PiMeeting.id.label("meeting_id"),
+            )
+            .join(
+                PiMeeting,
+                (PiMeeting.id == PiMeetingInsight.meeting_id)
+                & (PiMeeting.tenant_id == PiMeetingInsight.tenant_id)
+                & (PiMeeting.environment_id == PiMeetingInsight.environment_id),
+            )
+            .where(
+                *_mine(PiMeetingInsight, scope),
+                PiMeeting.customer_id == customer_id,
+                PiMeetingInsight.review_status.in_(("approved", "edited")),
+                PiMeetingInsight.basis == "stated",
+                PiMeetingInsight.kind.in_(MEETING_KINDS),
+            )
+            .order_by(PiMeetingInsight.reviewed_at.desc(), PiMeetingInsight.id.desc())
+            .limit(size)
+        )
+    ).all()
+    return [
+        DecisionItem(
+            kind=f"meeting_{r.kind}",
+            ref=f"meeting:{r.meeting_id.hex[:12]}:{r.id.hex[:12]}",
+            status="approved",
+            text=str(r.edited_text or r.text or "")[:300],
+            at=_iso(r.reviewed_at),
+            source="meeting review",
+            actor="staff",
+        )
+        for r in rows
+    ]
