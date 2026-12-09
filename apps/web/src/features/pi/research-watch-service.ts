@@ -37,6 +37,5 @@ export function safeHref(url: string): string | null {
 }
 
 export const researchWatchService = {
-  get: () =>
-    apiRequest("GET", "/api/v1/pi/research-watch", researchWatchSchema),
+  get: () => apiRequest("GET", "/pi/research-watch", researchWatchSchema),
 };
