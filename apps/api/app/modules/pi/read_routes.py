@@ -12,6 +12,7 @@ from app.modules.audit.service import record
 from app.modules.billing.models import Invoice
 from app.modules.business_settings.service import get_settings_row
 from app.modules.orders.models import Order
+from app.modules.pi import memory_versions
 from app.modules.pi.configuration import settings_row
 from app.modules.pi.models import (
     AGENT_KEYS,
@@ -208,7 +209,7 @@ async def delete_memory(memory_id: UUID, scope: Scope, session: Session) -> None
         await service.conversations.find(PiConversation.customer_id == customer_id) is None
     ):
         raise ResourceNotFound
-    await repo.delete(row)
+    await memory_versions.forget(session, scope, row)  # every earlier wording goes with it
     await record(
         session,
         "pi.memory_deleted",

@@ -17,6 +17,7 @@ from app.modules.access.dependencies import Scope, Session
 from app.modules.access.service import membership_grants
 from app.modules.audit.service import record
 from app.modules.memberships.models import Membership
+from app.modules.pi import memory_versions
 from app.modules.pi.models import PiConversation, PiHandoff, PiMemory, PiMessage
 from app.modules.pi.schemas import MessageView
 from app.modules.pi.service import ACTIVE_HANDOFF, PiService
@@ -518,33 +519,25 @@ class MemoryUpdate(BaseModel):
 async def correct_memory(
     memory_id: UUID, data: MemoryUpdate, scope: Scope, session: Session
 ) -> dict[str, Any]:
-    """Correct a remembered fact. The correction is attributed to the team member."""
-    import hashlib
-
+    """Correct a remembered fact. The old wording is kept as an earlier version (archived, never
+    shown to the model) and the new one replaces it. The correction is attributed to the team
+    member; the audit entry records the action, never the text."""
     service = PiService(session, scope)
     await service.require("pi.memory.read")
     scope.require("pi.inbox.reply")
     memory = await WorkspaceRepository(session, PiMemory, scope).get(memory_id, for_update=True)
     if await service.conversations.find(PiConversation.customer_id == memory.customer_id) is None:
         raise ResourceNotFound
-    duplicate = await WorkspaceRepository(session, PiMemory, scope).find(
-        PiMemory.customer_id == memory.customer_id,
-        PiMemory.content_hash == hashlib.sha256(data.content.encode()).hexdigest(),
-        PiMemory.id != memory.id,
-    )
-    if duplicate is not None:
-        raise Conflict("Pi already remembers exactly this")
-    memory.content = data.content
-    memory.content_hash = hashlib.sha256(data.content.encode()).hexdigest()
+    current = await memory_versions.revise(session, scope, memory, data.content)
     await record(
         session,
         "pi.memory_corrected",
         scope=scope,
         entity_type="pi_memory",
-        entity_id=memory.id,
+        entity_id=current.id,
     )
     await session.commit()
-    return {"id": memory.id, "content": memory.content}
+    return {"id": current.id, "content": current.content, "version": current.version}
 
 
 @router.get("/customers/{customer_id}/export")
@@ -586,8 +579,8 @@ async def export_customer(customer_id: UUID, scope: Scope, session: Session) -> 
 
     try:  # the stored text of the customer's documents (migration 0056); absent table = none
         async with session.begin_nested():
-            profile["pi_memory"]["document_texts"] = (
-                await memory_ledger_read.export_document_texts(session, scope, customer_id)
+            profile["pi_memory"]["document_texts"] = await memory_ledger_read.export_document_texts(
+                session, scope, customer_id
             )
     except Exception:  # noqa: BLE001
         profile["pi_memory"].setdefault("unavailable", []).append("unavailable: document_texts")

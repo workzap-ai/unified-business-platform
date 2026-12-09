@@ -455,12 +455,16 @@ class PiMemory(WorkspaceRow):
         CheckConstraint(_in("kind", ("preference", "requirement", "context")), name="kind"),
         CheckConstraint(_in("status", ("active", "archived")), name="status"),
         Index("ix_pi_memories_customer", "tenant_id", "environment_id", "customer_id", "status"),
+        Index("ix_pi_memories_replaces", "tenant_id", "environment_id", "replaces_id"),
     )
     customer_id: Mapped[UUID] = mapped_column(Uuid)
     kind: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(String(500))
     content_hash: Mapped[str] = mapped_column(String(64))
     source_message_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    # Version trail: the earlier version this one replaced (staff corrections), and the count.
+    replaces_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
