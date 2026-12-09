@@ -31,7 +31,7 @@ from app.ai.types import Message, TextPart, VideoPart
 from app.modules.business_settings.capabilities import business_permissions
 from app.modules.customers.service import CustomerService
 from app.modules.environments.models import Environment
-from app.modules.pi import constitution, latency, map_edit, outage, price_policy
+from app.modules.pi import constitution, latency, map_edit, outage, price_policy, turn_intent
 from app.modules.pi.agents import AgentContext, run_specialists
 from app.modules.pi.configuration import seed_agents, settings_cache_for_turn, settings_row
 from app.modules.pi.graph import AGENTS, RouteState, keyword_intent, route_message
@@ -1468,6 +1468,8 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
         service_discovery = await service_mode(session, scope, policy)
         fast_intent = keyword_intent(typed)
         brain_on = policy.response_rules.get("pi_mode") == "brain"
+        # One label for both paths. Observation only: it changes no reply, gate or rule.
+        logger.info("pi_turn_intent label=%s", turn_intent.classify(typed).label)
         if brain_on:
             # E8: an instruction aimed at pi (in the message or in a file) is ignored and logged,
             # and the chat carries on normally: it still goes through the brain, never a handoff.
