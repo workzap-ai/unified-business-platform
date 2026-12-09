@@ -198,11 +198,12 @@ async def sweep(ctx: dict[str, Any]) -> None:
         outbound = OutboundClient(
             ctx["settings"], ctx["http"], resolver=ctx.get("integration_resolver")
         )
+        logger.info("pi_research_watch_sweep workspaces=%d", len(rows))
         for row in rows:
             scope = WorkspaceScope.system(
                 row.tenant_id, row.environment_id, frozenset({"pi.read"}), "pi research watch"
             )
-            await run_workspace(
+            kept = await run_workspace(
                 session,
                 scope,
                 row.response_rules,
@@ -210,4 +211,5 @@ async def sweep(ctx: dict[str, Any]) -> None:
                 redis=ctx.get("redis"),
                 settings=ctx["settings"],
             )
+            logger.info("pi_research_watch_done tenant=%s kept=%d", row.tenant_id, kept)
         await session.commit()
