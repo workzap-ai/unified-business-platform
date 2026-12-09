@@ -440,11 +440,20 @@ async def refresh(
 
 
 async def _prune_history(session: AsyncSession, mine: tuple[Any, ...]) -> None:
+    # A staff correction's version trail (memory_versions) is never pruned: cutting a middle row
+    # would stop a later delete from reaching the older wordings (R-PRIV-06).
+    untrailed = (
+        PiMemory.replaces_id.is_(None),
+        PiMemory.id.not_in(
+            select(PiMemory.replaces_id).where(*mine, PiMemory.replaces_id.is_not(None))
+        ),
+    )
     count = await session.scalar(
         select(func.count())
         .select_from(PiMemory)
         .where(
             *mine,
+            *untrailed,
             PiMemory.status == "archived",
             PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),
         )
@@ -455,6 +464,7 @@ async def _prune_history(session: AsyncSession, mine: tuple[Any, ...]) -> None:
                 select(PiMemory.id)
                 .where(
                     *mine,
+                    *untrailed,
                     PiMemory.status == "archived",
                     PiMemory.content.not_like(LEDGER_LIKE, escape="\\"),
                 )

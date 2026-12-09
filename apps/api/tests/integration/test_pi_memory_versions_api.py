@@ -1,12 +1,15 @@
 """Memory search, version trail and chain delete (brief section 2). Real database, no AI."""
 
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from test_pi_pipeline import pi_workspace
 
+from app.modules.pi import memory_block, memory_versions
+from app.modules.pi.brain_erase import erase_customer
 from app.modules.pi.models import PiMemory
 
 pytestmark = pytest.mark.integration
@@ -57,13 +60,91 @@ async def test_correction_rules(api: httpx.AsyncClient, business_db: Any) -> Non
     assert old.status_code == 409  # an earlier version cannot be edited
     back = await api.patch(
         f"/api/v1/pi/memory/{second['id']}", json={"content": first["content"]}
-    )  # going back to the first wording must not duplicate or loop
+    )  # going back to the first wording is a new version: no reactivation, no loop
     assert back.status_code == 200, back.text
-    assert back.json()["id"] == first["id"] and back.json()["version"] == 3
+    assert back.json()["id"] not in (first["id"], second["id"]) and back.json()["version"] == 3
     history = (await api.get(f"/api/v1/pi/memory/{first['id']}/history")).json()["versions"]
-    assert len(history) == 2 and sum(v["status"] == "active" for v in history) == 1
+    assert [v["version"] for v in history] == [1, 2, 3]
+    assert [v["status"] for v in history] == ["archived", "archived", "active"]
+    assert history[2]["content"] == history[0]["content"] == first["content"]
     current = (await api.get(f"/api/v1/pi/customers/{conversation.customer_id}/memory")).json()
     assert [m["content"] for m in current] == [first["content"]]
+    await pi.close()
+
+
+async def test_staff_text_is_checked_before_it_is_stored(
+    api: httpx.AsyncClient, business_db: Any
+) -> None:
+    pi = await pi_workspace(api, business_db)
+    _, first = await one_memory(api, pi)
+    url = f"/api/v1/pi/memory/{first['id']}"
+    for text in (
+        "Call him on 0300 1234567",
+        "Pays by card 4111 1111 1111 1111",
+        "Send the quote to owner@example.com",
+        "location: Lahore",  # the ledger's own row form would imitate a stated fact
+    ):
+        refused = await api.patch(url, json={"content": text})
+        assert refused.status_code == 422, (text, refused.text)
+    rows = list(await business_db.scalars(select(PiMemory)))
+    assert [r.content for r in rows] == [first["content"]], "a refused text is never stored"
+    await pi.close()
+
+
+async def test_the_chain_is_capped_and_pruning_never_cuts_it(
+    api: httpx.AsyncClient, business_db: Any
+) -> None:
+    pi = await pi_workspace(api, business_db)
+    conversation, first = await one_memory(api, pi)
+    second = (
+        await api.patch(f"/api/v1/pi/memory/{first['id']}", json={"content": "A shop"})
+    ).json()
+    # 35 unrelated archived rows push the customer past pi's own history limit (30)
+    row = await business_db.get(PiMemory, UUID(first["id"]))
+    for n in range(35):
+        business_db.add(
+            PiMemory(
+                tenant_id=row.tenant_id,
+                environment_id=row.environment_id,
+                customer_id=row.customer_id,
+                kind="context",
+                content=f"old note {n}",
+                content_hash=f"{n:064d}",
+                status="archived",
+            )
+        )
+    await business_db.commit()
+    mine = (
+        PiMemory.tenant_id == row.tenant_id,
+        PiMemory.environment_id == row.environment_id,
+        PiMemory.customer_id == row.customer_id,
+    )
+    await memory_block._prune_history(business_db, mine)
+    await business_db.commit()
+    history = (await api.get(f"/api/v1/pi/memory/{second['id']}/history")).json()["versions"]
+    assert [v["version"] for v in history] == [1, 2], "the version trail survives pruning"
+    left = await business_db.scalar(
+        select(func.count()).select_from(PiMemory).where(PiMemory.content.like("old note%"))
+    )
+    assert left == 30, "pi's own limit still applies to everything else"
+    capped = await business_db.get(PiMemory, UUID(second["id"]))
+    capped.version = memory_versions.MAX_CHAIN
+    await business_db.commit()
+    refused = await api.patch(f"/api/v1/pi/memory/{second['id']}", json={"content": "Another"})
+    assert refused.status_code == 409 and conversation is not None
+    await pi.close()
+
+
+async def test_erasing_a_customer_removes_every_version(
+    api: httpx.AsyncClient, business_db: Any
+) -> None:
+    pi = await pi_workspace(api, business_db)
+    conversation, first = await one_memory(api, pi)
+    await api.patch(f"/api/v1/pi/memory/{first['id']}", json={"content": "Wants a shop"})
+    assert len(list(await business_db.scalars(select(PiMemory)))) == 2
+    await erase_customer(business_db, pi.scope(), conversation.customer_id)
+    await business_db.commit()
+    assert list(await business_db.scalars(select(PiMemory))) == []
     await pi.close()
 
 
