@@ -112,6 +112,7 @@ from app.modules.pi_saas.meeting_board import router as pi_meeting_board_router
 from app.modules.pi_saas.nori_board.routes import door_router as nori_board_door_router
 from app.modules.pi_saas.nori_board.routes import router as nori_board_router
 from app.modules.pi_saas.nori_credits.routes import router as nori_credits_router
+from app.modules.pi_saas.operations_routes import router as pi_operations_router
 from app.modules.pi_saas.operator_number_routes import router as pi_operator_number_router
 from app.modules.pi_saas.operator_routes import router as pi_operator_router
 from app.modules.pi_saas.operator_system_routes import router as pi_operator_system_router
@@ -184,6 +185,7 @@ ROUTERS = [
     pi_solutions_router,
     pi_brain_moderation_router,
     pi_brain_health_router,
+    pi_operations_router,
     pi_open_items_router,
     pi_business_profile_router,
     pi_staff_review_router,
@@ -285,6 +287,7 @@ PI_APP_ROUTERS = [
     pi_solutions_router,
     pi_brain_moderation_router,
     pi_brain_health_router,
+    pi_operations_router,
     pi_open_items_router,
     pi_business_profile_router,
     pi_staff_review_router,
