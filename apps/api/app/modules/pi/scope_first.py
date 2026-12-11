@@ -12,7 +12,9 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-MONEY_FIRST = frozenset({"budget_ceiling", "budget_currency_period", "staff_headcount", "deadline_duration"})
+MONEY_FIRST = frozenset(
+    {"budget_ceiling", "budget_currency_period", "staff_headcount", "deadline_duration"}
+)
 
 # the owner asks for a system, software, an app, a platform, or to manage everything
 WANTS_SYSTEM = re.compile(

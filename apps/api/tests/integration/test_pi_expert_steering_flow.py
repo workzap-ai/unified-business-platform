@@ -12,7 +12,6 @@ import pytest
 from test_pi_brain_problems import create, say, workspace
 from test_pi_expert_flow import (
     GOOD_ONE,
-    GOOD_TWO,
     judged,
     reply_after,
     the_offer_is_open,  # noqa: F401 - autouse fixture of the expert flow tests
@@ -368,7 +367,12 @@ async def test_the_new_problem_gets_its_two_after_the_first_is_capped(
         return SimpleNamespace(text=json.dumps(judged(2)))
 
     monkeypatch.setattr(LLMManager, "complete", complete)
-    [body] = await reply_after(pi, business_db, "teachers keep leaving in the middle of the year, give me a solution", "h-2")
+    [body] = await reply_after(
+        pi,
+        business_db,
+        "teachers keep leaving in the middle of the year, give me a solution",
+        "h-2",
+    )
     assert body.count("•") == 2 and "teacher" in body.lower()
     assert GOOD_ONE not in body
     await business_db.refresh(row)

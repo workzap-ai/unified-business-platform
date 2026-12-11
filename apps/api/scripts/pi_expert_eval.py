@@ -378,7 +378,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--provider",
         default="",
-        help="put this provider first (e.g. anthropic) so a rate-limited free tier does not decide the run",
+        help=(
+            "put this provider first (e.g. anthropic) so a rate-limited free tier does not "
+            "decide the run"
+        ),
     )
     p.add_argument("--concurrency", type=int, default=CONCURRENCY)
     p.add_argument(

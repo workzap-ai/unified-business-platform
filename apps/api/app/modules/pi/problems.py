@@ -8,6 +8,7 @@ names or card, phone or ID numbers (redacted first), and every change is a revis
 
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -286,6 +287,15 @@ UMBRELLA_TITLE = re.compile(
 )
 
 
+def _mention_of(what: Any) -> Callable[[str], bool]:
+    """Whether a clause names this attempt (one closure per attempt)."""
+
+    def named(text: str) -> bool:
+        return _backed(what, _stems(text))
+
+    return named
+
+
 def umbrella_problem(title: str, user_words: list[str], said: str) -> str | None:
     """Why a create covers several owner lines or is a catch-all title, or None."""
     if UMBRELLA_TITLE.search(title):
@@ -347,8 +357,10 @@ def check_ops(
         elif op.op == "update" and op.note is not None and op.note.title.strip():
             if (why := title_problem(op.note.title)) is not None:
                 issues.append(why)
-            elif UMBRELLA_TITLE.search(op.note.title):
-                issues.append(umbrella_problem(op.note.title, [], said))
+            elif UMBRELLA_TITLE.search(op.note.title) and (
+                umbrella := umbrella_problem(op.note.title, [], said)
+            ):
+                issues.append(umbrella)
         elif op.op == "merge":
             if op.ref not in known_refs or not op.refs or any(r not in known_refs for r in op.refs):
                 issues.append("merge needs a kept ref and the duplicate refs, all known")
@@ -360,8 +372,10 @@ def check_ops(
             for part in op.notes:
                 if (why := title_problem(part.title)) is not None:
                     issues.append(why)
-                elif UMBRELLA_TITLE.search(part.title):
-                    issues.append(umbrella_problem(part.title, [], said))
+                elif UMBRELLA_TITLE.search(part.title) and (
+                    umbrella := umbrella_problem(part.title, [], said)
+                ):
+                    issues.append(umbrella)
                 elif not part.user_words:
                     issues.append(f'"{part.title}" has no user_words (their own words, verbatim)')
     return "; ".join(issues) if issues else None
@@ -541,7 +555,7 @@ class ProblemBook:
         everything = set().union(*heard) if heard else set()
         kept: list[dict[str, Any]] = []
         whats = [_stems(str(item.get("what") or "")) for item in items]
-        mentions = [lambda text, w=w: _backed(w, _stems(text)) for w in whats]
+        mentions = [_mention_of(w) for w in whats]
         reading = tried_outcome.owner_clauses_with_followups(owner_text)
         per_reading = [tried_outcome.item_outcomes(c, mentions) for c in reading]
         per_clause = [tried_outcome.item_outcomes(c, mentions) for c in clauses]

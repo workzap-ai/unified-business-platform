@@ -144,9 +144,7 @@ def signal_of(kind: str, message: dict[str, Any]) -> dict[str, Any] | None:
         inner = part.get("message")
         inner = inner if isinstance(inner, dict) else {}
         text = (
-            (part.get("text") or {}).get("body")
-            if isinstance(part.get("text"), dict)
-            else None
+            (part.get("text") or {}).get("body") if isinstance(part.get("text"), dict) else None
         ) or (
             (inner.get("text") or {}).get("body") if isinstance(inner.get("text"), dict) else None
         )

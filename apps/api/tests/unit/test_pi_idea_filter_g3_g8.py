@@ -134,7 +134,9 @@ def test_g13_boilerplate_that_fits_any_business_is_dropped() -> None:
 
 def test_g7_an_idea_the_owner_already_tried_is_not_offered_again() -> None:
     ctx = ctx_for("Late orders upset customers", tried=("I tried a discount on late orders",))
-    assert idea_filter.relevance("Offer a discount to customers whose orders were late.", ctx) == "G7"
+    assert (
+        idea_filter.relevance("Offer a discount to customers whose orders were late.", ctx) == "G7"
+    )
 
 
 # --- the spec's own chat 3 through the whole filter ------------------------------------------------

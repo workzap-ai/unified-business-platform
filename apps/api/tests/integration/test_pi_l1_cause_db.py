@@ -176,7 +176,8 @@ async def test_the_extractor_fields_are_saved_by_apply_ops(api, business_db, mon
         [ProblemOp(op="create", note=note)],
         "en",
         owner_text=(
-            "I think the competitor is cheaper and sales fell. we tried Facebook ads but it brought nobody"
+            "I think the competitor is cheaper and sales fell. we tried Facebook ads but it "
+            "brought nobody"
         ),
     )
     (row,) = await problems.noted_context(db, w.scope_a, w.cust_a)

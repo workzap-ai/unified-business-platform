@@ -36,7 +36,12 @@ def test_free_ideas_make_way_for_the_scope_question_on_a_system_ask():
 
 
 def test_without_ideas_drops_the_bullets_and_their_lead_in_only():
-    lines = ["Here are some ideas for you:", "• Send every tenant a message.", "• Ask for proof.", "SH it is."]
+    lines = [
+        "Here are some ideas for you:",
+        "• Send every tenant a message.",
+        "• Ask for proof.",
+        "SH it is.",
+    ]
     reply = "\n".join(lines)
     assert scope_first.without_ideas(reply) == "SH it is."
 

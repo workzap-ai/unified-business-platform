@@ -344,15 +344,14 @@ async def list_chats(meeting_id: UUID, scope: Scope, session: Session) -> dict[s
             PiMeetingChatMessage.environment_id == scope.environment_id,
             PiMeetingChatMessage.chat_id.in_(ids),
         )
-        counts = dict(
-            (
-                await session.execute(
-                    select(PiMeetingChatMessage.chat_id, func.count())
-                    .where(*base)
-                    .group_by(PiMeetingChatMessage.chat_id)
-                )
-            ).all()
-        )
+        rows = (
+            await session.execute(
+                select(PiMeetingChatMessage.chat_id, func.count())
+                .where(*base)
+                .group_by(PiMeetingChatMessage.chat_id)
+            )
+        ).all()
+        counts = {chat_id: int(n) for chat_id, n in rows}
         newest = await session.scalars(
             select(PiMeetingChatMessage)
             .where(*base)

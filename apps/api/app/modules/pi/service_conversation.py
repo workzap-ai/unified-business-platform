@@ -7230,10 +7230,10 @@ async def compose_service_turn_inner(
     if context.get("pi_mode") == "brain" and context.get("burst_texts"):
         # Spec v1.4, 17.2 (turnCoverage): a reply that skips the biggest message of a burst.
         owner_turn = [*context["burst_texts"], str(context.get("latest_customer_message") or "")]
-        if text := turn_coverage.coverage_problem(
+        if uncovered := turn_coverage.coverage_problem(
             turn.reply, owner_turn, single_strain=True, scripted=constitution.FAKE_EMPATHY
         ):
-            problem = f"{text}, and also: {problem}" if problem else text
+            problem = f"{uncovered}, and also: {problem}" if problem else uncovered
     elif feeling := feeling_first_problem(turn, context):
         problem = f"{feeling}, and also: {problem}" if problem else feeling
     if context.get("pi_mode") == "brain" and (
@@ -7258,8 +7258,8 @@ async def compose_service_turn_inner(
         problem = f"{list_text}, and also: {problem}" if problem else list_text
     if context.get("pi_mode") == "brain" and context.get("thinking"):
         # Spec 17.3, 17.4 G10, 11.1 S_HOLD: topic switch, feasibility, no ideas while held
-        if text := turn_state.guard(turn.reply, context):
-            problem = f"{text}, and also: {problem}" if problem else text
+        if hold_issue := turn_state.guard(turn.reply, context):
+            problem = f"{hold_issue}, and also: {problem}" if problem else hold_issue
     if (
         not problem
         and context.get("pi_mode") == "brain"

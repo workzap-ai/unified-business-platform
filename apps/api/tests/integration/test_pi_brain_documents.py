@@ -365,7 +365,9 @@ async def test_asking_for_changes_brings_a_revised_quote_that_replaces_the_old_o
     await say(pi, "Ask for changes", "ch-1")
     assert (await pi.reply_to("ch-1")).body == "What would you like changed?"
     await say(pi, "only 2 shops for now, not 3", "ch-2")
-    assert "I've sent this to Workzap: Cover 2 shops instead of 3." in (await pi.reply_to("ch-2")).body
+    assert (
+        "I've sent this to Workzap: Cover 2 shops instead of 3." in (await pi.reply_to("ch-2")).body
+    )
     conversation = await pi.conversation()
     await business_db.refresh(conversation)
     assert conversation.flow_state == "S8b_CHANGES_REQUESTED"

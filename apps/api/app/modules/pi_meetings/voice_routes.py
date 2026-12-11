@@ -111,7 +111,7 @@ async def _pi_participant(session: Any, scope: Any, meeting_id: UUID) -> UUID:
     )
     session.add(made)
     await session.flush()
-    return made.id  # type: ignore[no-any-return]
+    return made.id
 
 
 async def _conversation(session: Any, scope: Any, meeting_id: UUID) -> list[tuple[int, bool, str]]:

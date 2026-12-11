@@ -31,7 +31,11 @@ def test_with_the_box_on_two_problems_and_no_map_review_hold_the_offer_back() ->
 
 def test_with_the_box_on_every_condition_met_the_offer_is_made() -> None:
     ctx = {
-        "noted_problems": [{"since": "a year", "cause": "price"}, {"impact": "cash"}, {"cause": "price"}],
+        "noted_problems": [
+            {"since": "a year", "cause": "price"},
+            {"impact": "cash"},
+            {"cause": "price"},
+        ],
         "brief": {"map_reviewed": True, "ranked": True, "voluntary_problems": 1},
         "history": [{"role": "ai"}] * 9,
     }

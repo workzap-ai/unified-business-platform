@@ -422,7 +422,9 @@ async def test_the_model_gives_two_ideas_when_no_entry_fits() -> None:
         "history": [{"role": "ai", "text": "Hi, I am pi."}],
     }
     await brain_free_ideas(Manager(), None, conversation, policy, turn, context)  # type: ignore[arg-type]
-    assert turn.reply.startswith("Here are some ideas") and turn.reply.count("•") == 2 and turn._free
+    assert (
+        turn.reply.startswith("Here are some ideas") and turn.reply.count("•") == 2 and turn._free
+    )
     assert conversation.service_brief["ideas_given"] == 2
 
 

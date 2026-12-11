@@ -8,7 +8,7 @@ customer: it is a staff and engineering aid.
 
 Usage (from the repo root):
   python apps/api/scripts/repo_map.py build [--root PATH] [--out DIR]   writes the map files
-  python apps/api/scripts/repo_map.py search TERM [--root PATH]         finds routes, tables, modules
+  python apps/api/scripts/repo_map.py search TERM [--root PATH]   finds routes, tables, modules
 The output is deterministic (no timestamps), so a diff shows what really changed.
 """
 

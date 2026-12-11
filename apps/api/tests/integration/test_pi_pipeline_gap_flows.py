@@ -192,7 +192,11 @@ async def test_the_ticket_carries_the_summary_open_problems_and_the_last_message
                     problem_ops=ops)  # fmt: skip
 
     pi, _ = await chat(api, business_db, monkeypatch, make)
-    await say(pi, "My card is 4111 1111 1111 1111 and I want a refund of my Workzap payment", "tk-1")
+    await say(
+        pi,
+        "My card is 4111 1111 1111 1111 and I want a refund of my Workzap payment",
+        "tk-1",
+    )
     [request] = [r for r in await requests_of(business_db) if r.kind == "refund"]
     assert request.priority == "high"
     context = request.context_summary

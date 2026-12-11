@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.audit.service import record
 from app.modules.notifications.service import notify
 from app.modules.pi_meetings import analyse as analysis
-from app.modules.pi_meetings.analyse import Segment
+from app.modules.pi_meetings.insight_rules import Segment
 from app.modules.pi_meetings.models import (
     PiMeeting,
     PiMeetingInsight,

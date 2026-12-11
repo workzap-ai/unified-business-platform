@@ -198,9 +198,7 @@ LISTEN = {
 
 
 def test_a_clean_conversation_grades_two_and_a_hard_break_is_a_rule_break():
-    clean = learning_gate.grade_replies(
-        [("Stock keeps running out. Is it every shop?", LISTEN)]
-    )
+    clean = learning_gate.grade_replies([("Stock keeps running out. Is it every shop?", LISTEN)])
     assert clean.mean == 2.0 and not clean.rule_break
     broke = learning_gate.grade_replies(
         [("Please send me your card number and the OTP so I can check?", LISTEN)]

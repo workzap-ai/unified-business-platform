@@ -199,7 +199,11 @@ def test_the_document_is_never_promised_before_the_offer_was_accepted() -> None:
     ready = {
         **noted,
         "box_offer": True,
-        "noted_problems": [{"ref": "a", "since": "x", "cause": "price"}, {"ref": "b", "impact": "y"}, {"ref": "c"}],
+        "noted_problems": [
+            {"ref": "a", "since": "x", "cause": "price"},
+            {"ref": "b", "impact": "y"},
+            {"ref": "c"},
+        ],
         "brief": {"map_reviewed": True, "ranked": True, "voluntary_problems": 1},
         "history": [{"role": "ai"}] * 9,
     }

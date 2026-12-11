@@ -365,7 +365,9 @@ async def test_the_no_more_ideas_line_is_for_a_capped_problem_not_for_a_new_one(
     capped = make_turn()
     capped._problem_capped = True
     brain_no_ideas(capped, no_idea_context())
-    assert "ideas so far" in capped.reply  # spec v1.6 19.6: ask what happened, never "no more ideas"
+    assert (
+        "ideas so far" in capped.reply
+    )  # spec v1.6 19.6: ask what happened, never "no more ideas"
     assert capped.reply.count("?") == 1
 
 

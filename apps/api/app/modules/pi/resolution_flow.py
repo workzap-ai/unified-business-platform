@@ -32,7 +32,9 @@ def question_from(stored: Any) -> unknown_resolution.Question | None:
     if not isinstance(stored, dict):
         return None
     try:
-        data = {k: (tuple(v) if k in _TUPLE_FIELDS else v) for k, v in stored.items()}
+        data: dict[str, Any] = {
+            str(k): (tuple(v) if k in _TUPLE_FIELDS else v) for k, v in stored.items()
+        }
         return unknown_resolution.Question(**data)
     except (TypeError, ValueError):
         return None

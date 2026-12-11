@@ -60,9 +60,7 @@ _THANKS = (
 # Only at the start of a sentence ("Once I've noted what is wrong, ..." is ordinary speech), and
 # only the announcement forms: "noted:", "I've noted it", "Noted.", "note kar liya", "likh liya".
 NOTED_SENTENCE = re.compile(
-    r"(?:^|(?<=[.!?]\s))"
-    + _THANKS
-    + r"(?:[^.?!\n:]{0,60}\balag\s+note\s+kar\s+li(?:ya|a)?\b|"
+    r"(?:^|(?<=[.!?]\s))" + _THANKS + r"(?:[^.?!\n:]{0,60}\balag\s+note\s+kar\s+li(?:ya|a)?\b|"
     r"[^.?!\n:]{0,60}\bnoted\s+separately\b|"
     r"(?:i(?:'ve| have)\s+)?noted\s*:|i(?:'ve| have)\s+noted\s+it\b|noted\s*[.!]|"
     r"(?:(?:maine|ye|yeh|isay|ise)\s+)?note\s+kar\s+li(?:ya|a)(?:\s+hai)?\b|likh\s+liya(?:\s+hai)?\b|"

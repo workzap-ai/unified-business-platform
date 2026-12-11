@@ -323,7 +323,7 @@ def with_idea_link(ctx: IdeaContext | None) -> IdeaContext | None:
 
 
 def rejected_again(idea: str, rejected: Sequence[str]) -> str | None:
-    """"G7" when the idea is one the owner already rejected: the same wording, or most of its
+    """ "G7" when the idea is one the owner already rejected: the same wording, or most of its
     content words found in a rejected idea. Memory, not a guess: the rejection is a stored row."""
     from app.modules.pi import memory_ledger
 

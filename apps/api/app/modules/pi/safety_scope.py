@@ -17,6 +17,7 @@ price and no offer.
 """
 
 import re
+from typing import Any
 
 WORKZAP = re.compile(r"work\s?zap", re.IGNORECASE)
 
@@ -60,7 +61,7 @@ def wants_human(text: str) -> bool:
     return 0 < len(said) <= 300 and bool(HUMAN_ASK.search(said))
 
 
-def other_company_charge(text: str, context: dict) -> bool:
+def other_company_charge(text: str, context: dict[str, Any]) -> bool:
     """A refund or charge dispute that is not about Workzap: the message does not name Workzap and no
     Workzap quote or payment is open in this chat."""
     said = " ".join((text or "").split())

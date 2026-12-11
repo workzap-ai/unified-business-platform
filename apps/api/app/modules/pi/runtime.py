@@ -16,7 +16,7 @@ import logging
 import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
@@ -2465,7 +2465,7 @@ async def send_pi_message(ctx: dict[str, Any], message_id: str) -> None:
             token = await connection_token(session, ctx["settings"], connection)
             provider_started = time.perf_counter()
             if meeting_notice or template_send:
-                notice = meeting_notice or template_send
+                notice = cast(dict[str, Any], meeting_notice or template_send)
                 message.provider_message_id = await whatsapp.send_template_values(
                     connection.phone_number_id,
                     conversation.contact_wa_id,
