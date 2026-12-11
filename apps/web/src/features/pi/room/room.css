@@ -206,6 +206,32 @@
   background: var(--room-ring);
   color: var(--primary-foreground);
 }
+/* the share banner: a full-width, wrapping notice (the chips above are one-line pills) */
+.pi-share-banner {
+  display: flex;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+.pi-share-banner__stop {
+  margin-inline-start: auto;
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pi-share-banner__stop:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 
 /* ── captions over the lower part of the stage (as in Meet) ── */
 .pi-room__captions {

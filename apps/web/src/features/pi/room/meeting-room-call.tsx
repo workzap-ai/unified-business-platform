@@ -12,6 +12,7 @@ import {
 import {
   CallingState,
   CancelCallButton,
+  hasScreenShare,
   OwnCapability,
   PaginatedGridLayout,
   ReactionsButton,
@@ -58,6 +59,7 @@ import {
   usePiAgent,
   usePiPhase,
   usePiScreen,
+  type PiScreen,
 } from "./pi-screen-watch";
 import { SpriteAgent, LIVE_AGENTS } from "../agents/live/sprite-agent";
 import { useVoiceShape } from "../agents/live/voice-shape";
@@ -264,14 +266,20 @@ function ScreenChip() {
 
 /** Share your screen: one clear button, a banner while sharing, and plain words when it cannot work. */
 function ShareScreen({ onError }: { onError: (message: string) => void }) {
-  const { useScreenShareState, useHasPermissions } = useCallStateHooks();
+  const { useScreenShareState, useHasPermissions, useParticipants } =
+    useCallStateHooks();
   const { screenShare, isMute } = useScreenShareState();
   const allowed = useHasPermissions(OwnCapability.SCREENSHARE);
+  const other = useParticipants().find(
+    (p) => hasScreenShare(p) && !p.isLocalParticipant,
+  );
   const supported =
     typeof navigator !== "undefined" &&
     typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const sharing = !isMute;
-  const disabled = !supported || !allowed;
+  // One screen at a time: while someone else shares, this button waits (it never takes over).
+  const blocked = !sharing && Boolean(other);
+  const disabled = !supported || !allowed || blocked;
   async function toggle() {
     onError("");
     try {
@@ -296,9 +304,11 @@ function ShareScreen({ onError }: { onError: (message: string) => void }) {
           ? "Screen sharing is not available in this browser or on this device (phones usually cannot share a screen)."
           : !allowed
             ? "You are not allowed to share your screen in this room."
-            : sharing
-              ? "Stop sharing your screen"
-              : "Share your screen"
+            : blocked
+              ? `${other?.name || "Someone"} is sharing a screen. Ask them to stop first.`
+              : sharing
+                ? "Stop sharing your screen"
+                : "Share your screen"
       }
       aria-label={sharing ? "Stop sharing your screen" : "Share your screen"}
       className="pi-round"
@@ -312,15 +322,42 @@ function ShareScreen({ onError }: { onError: (message: string) => void }) {
   );
 }
 
+/** Words for the share banner, by what pi reports (`pi_screen`): never claims pi cannot see a
+ *  screen it is reading, and never claims it can when the screen did not reach it. */
+export function sharingText(who: string, pi: PiScreen): string {
+  const lead =
+    who === "You"
+      ? "You are sharing your screen."
+      : `${who} is sharing a screen.`;
+  if (pi === "looking" || pi === "seeing")
+    return `${lead} Everyone in the room, and pi, can see it. pi keeps only a short note with private details removed, never the picture.`;
+  if (pi === "missing")
+    return `${lead} Everyone in the room can see it, but pi has not received it.`;
+  return `${lead} Everyone in the room can see it.`;
+}
+
 function SharingBanner() {
-  const { useScreenShareState } = useCallStateHooks();
-  const { isMute } = useScreenShareState();
-  if (isMute) return null;
+  const { useScreenShareState, useParticipants } = useCallStateHooks();
+  const { screenShare } = useScreenShareState();
+  const sharer = useParticipants().find((p) => hasScreenShare(p));
+  const { state } = usePiScreen();
+  if (!sharer) return null;
+  const mine = Boolean(sharer.isLocalParticipant);
+  const who = mine ? "You" : sharer.name || "Someone";
   return (
-    <p role="status" className="sr-only">
-      You are sharing your screen. Everyone in the room, and pi, can see it. pi
-      does not read it; only what is said is written down.
-    </p>
+    <div role="status" className="pi-chip pi-chip--active pi-share-banner">
+      <MonitorUp className="size-3.5 shrink-0" aria-hidden />
+      <span>{sharingText(who, state)}</span>
+      {mine && (
+        <button
+          type="button"
+          className="pi-share-banner__stop"
+          onClick={() => void screenShare.disable()}
+        >
+          Stop sharing
+        </button>
+      )}
+    </div>
   );
 }
 
