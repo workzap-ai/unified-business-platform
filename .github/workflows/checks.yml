@@ -110,5 +110,7 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 180
       - run: docker compose exec -T api alembic upgrade head
       - run: docker compose exec -T api alembic check
+      - if: failure()
+        run: docker compose logs --no-color --tail 200 worker api
       - if: always()
         run: docker compose down
