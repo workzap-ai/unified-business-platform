@@ -1,7 +1,8 @@
 """How pi is running, for the Workzap team: which models answered and what they cost, which tools
 ran and how they ended, and how each channel is doing. Read-only counts from real tables
 (`ai_usage_events`, `pi_tool_calls`, `pi_conversations`); no message text, no tool input or output,
-no customer data. Every query is scoped to the caller's tenant and environment.
+no customer data. Every query is scoped to the caller's tenant and environment. The evaluation
+numbers are platform-wide (they describe pi's code on fixed test sets, not any workspace's data).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from sqlalchemy import Integer, case, func, select
 
 from app.ai.models import AIUsageEvent
 from app.modules.access.dependencies import Scope, Session
+from app.modules.pi.evalkit import history
 from app.modules.pi.models import PiConversation, PiToolCall
 from app.modules.pi.service import require_pi
 
@@ -89,8 +91,14 @@ async def operations(
             .limit(GROUP_LIMIT)
         )
     ).all()
+    runs = await history.load(session)
     return {
         "days": days,
+        "evaluations": {
+            "latest": runs[0] if runs else None,
+            "previous": runs[1] if len(runs) > 1 else None,
+            "runs_kept": len(runs),
+        },
         "models": [
             {
                 "provider": r[0],

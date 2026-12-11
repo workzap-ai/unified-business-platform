@@ -36,17 +36,23 @@ async def test_the_view_counts_models_tools_and_channels_for_this_workspace_only
     )
     pi, conv, scope = await workspace(api, business_db, "368200001")
     assert rival.tenant_id != scope.tenant_id
-    message = await business_db.scalar(
-        select(PiMessage).where(PiMessage.conversation_id == conv.id).limit(1)
+    # One run per message is allowed: reuse the run pi already made, or make one for a message
+    # that has none (which message pi processed first is not fixed).
+    run = await business_db.scalar(
+        select(PiAgentRun).where(PiAgentRun.conversation_id == conv.id).limit(1)
     )
-    run = PiAgentRun(
-        tenant_id=scope.tenant_id,
-        environment_id=scope.environment_id,
-        conversation_id=conv.id,
-        message_id=message.id,
-    )
-    business_db.add(run)
-    await business_db.flush()
+    if run is None:
+        message = await business_db.scalar(
+            select(PiMessage).where(PiMessage.conversation_id == conv.id).limit(1)
+        )
+        run = PiAgentRun(
+            tenant_id=scope.tenant_id,
+            environment_id=scope.environment_id,
+            conversation_id=conv.id,
+            message_id=message.id,
+        )
+        business_db.add(run)
+        await business_db.flush()
     business_db.add_all(
         [
             usage(scope),
@@ -99,3 +105,18 @@ async def test_the_window_is_bounded(api, business_db):
     await workspace(api, business_db, "368200002")
     for days in (0, 91):
         assert (await api.get("/api/v1/pi/operations", params={"days": days})).status_code == 422
+
+
+async def test_stored_evaluation_runs_show_newest_first_and_are_capped(api, business_db):
+    from app.modules.pi.evalkit import history
+
+    await workspace(api, business_db, "368200003")
+    for i in range(history.MAX_RUNS + 2):
+        await history.record(
+            business_db, {"at": f"2026-12-{i + 1:02d}", "commit": f"c{i}", "baselines": {}}
+        )
+    await business_db.commit()
+    body = (await api.get("/api/v1/pi/operations")).json()["evaluations"]
+    assert body["runs_kept"] == history.MAX_RUNS
+    assert body["latest"]["commit"] == f"c{history.MAX_RUNS + 1}"
+    assert body["previous"]["commit"] == f"c{history.MAX_RUNS}"

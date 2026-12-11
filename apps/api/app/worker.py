@@ -14,6 +14,7 @@ from app.core.logging import configure_logging
 from app.integrations.jobs import JOBS as INTEGRATION_JOBS
 from app.integrations.jobs import integrations_sweep
 from app.modules.pi.check_in import sweep_check_ins
+from app.modules.pi.evalkit.history import sweep as sweep_evaluations
 from app.modules.pi.followups import sweep_followups
 from app.modules.pi.knowledge_jobs import index_document, sweep_knowledge
 from app.modules.pi.live_events import heartbeat as events_heartbeat
@@ -70,6 +71,8 @@ JOB_FUNCTIONS: dict[str, Callable[..., Awaitable[Any]]] = {
     "pi_health_self_test": pi_health_self_test,
     "pi_drift_check": pi_drift_check,
     "pi_research_watch": sweep_research_watch,
+    # Stored evaluation numbers of the free, deterministic suites (daily, no model call).
+    "pi_evaluations": sweep_evaluations,
     # Team board: the team's real work becomes cards (every 2 minutes).
     "sweep_team_board": sweep_team_board,
     # Team alerts on WhatsApp: a card given to someone; cards due within the hour.
@@ -142,6 +145,7 @@ class WorkerSettings:
         cron(pi_health_self_test, minute={23}, second=0, unique=True),
         cron(pi_drift_check, hour={3}, minute={41}, second=0, unique=True),
         cron(sweep_research_watch, hour={4}, minute={11}, second=0, unique=True),
+        cron(sweep_evaluations, hour={4}, minute={31}, second=0, unique=True),
         cron(sweep_team_board, minute=set(range(1, 60, 2)), second=25, unique=True),
         cron(remind_team_due, minute={6, 21, 36, 51}, second=35, unique=True),
         cron(remind_meetings, minute=set(range(1, 60, 5)), second=45, unique=True),

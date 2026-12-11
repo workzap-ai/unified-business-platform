@@ -7,19 +7,15 @@ workspace: that is a known gap, pinned here so a fix is noticed (the xfail turns
 import pytest
 
 from app.modules.customers.schemas import normalize_phone
+from app.modules.pi.evalkit import baselines
 
-TARGET = "+923001112233"
 
-
-@pytest.mark.parametrize(
-    "value",
-    ["+92 300 1112233", "0092 300 1112233", "923001112233", "+92-300-1112233"],
-)
+@pytest.mark.parametrize("value", baselines.PHONE_INTERNATIONAL)
 def test_international_spellings_meet(value):
-    assert normalize_phone(value) == TARGET
+    assert normalize_phone(value) == baselines.PHONE_TARGET
 
 
 @pytest.mark.xfail(reason="no default country: a local number cannot be completed", strict=True)
-@pytest.mark.parametrize("value", ["03001112233", "(0300) 111 2233"])
+@pytest.mark.parametrize("value", baselines.PHONE_LOCAL)
 def test_local_spellings_meet(value):
-    assert normalize_phone(value) == TARGET
+    assert normalize_phone(value) == baselines.PHONE_TARGET
