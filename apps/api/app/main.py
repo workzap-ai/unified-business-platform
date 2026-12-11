@@ -46,6 +46,7 @@ from app.modules.navigation.routes import router as navigation_router
 from app.modules.notifications.routes import router as notifications_router
 from app.modules.orders.routes import router as orders_router
 from app.modules.pi.analytics import router as pi_analytics_router
+from app.modules.pi.brain_chat_routes import router as pi_chat_removal_router
 from app.modules.pi.brain_doc_routes import public_router as pi_brain_docs_router
 from app.modules.pi.brain_doc_routes import router as pi_brain_documents_router
 from app.modules.pi.brain_erase_routes import router as pi_brain_erase_router
@@ -181,6 +182,7 @@ ROUTERS = [
     pi_deals_router,
     pi_brain_documents_router,
     pi_brain_erase_router,
+    pi_chat_removal_router,
     pi_brain_learning_router,
     pi_research_watch_router,
     pi_memory_router,
@@ -283,6 +285,7 @@ PI_APP_ROUTERS = [
     pi_deals_router,
     pi_brain_documents_router,
     pi_brain_erase_router,
+    pi_chat_removal_router,
     pi_brain_learning_router,
     pi_research_watch_router,
     pi_memory_router,

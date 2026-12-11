@@ -413,6 +413,12 @@ function ReviewDetail({ id }: { id: string }) {
             customerRef={r.conversation.customer_ref}
           />
         ) : null}
+        {can("pi.settings.manage") ? (
+          <ChatRemovalPanel
+            conversationId={r.conversation.id}
+            customerRef={r.conversation.customer_ref}
+          />
+        ) : null}
       </CardSection>
     </Card>
   );
@@ -591,6 +597,165 @@ function ErasePanel({
               </DialogClose>
             </div>
           ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+type ChatRemovalAction = "clear" | "delete";
+type ChatRemovalResult = {
+  action: "clear_chat" | "delete_chat";
+  removed: Record<string, number>;
+};
+
+const CHAT_ACTIONS: Record<
+  ChatRemovalAction,
+  { button: string; title: string; detail: string; go: string }
+> = {
+  clear: {
+    button: "Clear chat",
+    title: "Clear this chat?",
+    detail:
+      "Every message in this chat is deleted and pi starts fresh. The conversation, the customer's memory notes and noted problems stay.",
+    go: "Clear for good",
+  },
+  delete: {
+    button: "Delete chat",
+    title: "Delete this chat?",
+    detail:
+      "The messages and the conversation are deleted. Memory notes and problems stay (use Erase their data for those). Quotes, documents and payments stay.",
+    go: "Delete for good",
+  },
+};
+
+/** The customer reference must be typed, so neither action can be a stray click. */
+export function chatRemovalCode(
+  action: ChatRemovalAction,
+  customerRef: string,
+): string {
+  return `${action} ${customerRef}`;
+}
+
+function ChatRemovalPanel({
+  conversationId,
+  customerRef,
+}: {
+  conversationId: string;
+  customerRef: string;
+}) {
+  const [action, setAction] = React.useState<ChatRemovalAction | null>(null);
+  const [typed, setTyped] = React.useState("");
+  const [result, setResult] = React.useState<ChatRemovalResult | null>(null);
+  const run = useAction(
+    (which: ChatRemovalAction) =>
+      post<ChatRemovalResult>(`/pi/chat-removal/${conversationId}/${which}`, {
+        confirm: true,
+      }),
+    {
+      invalidate: [
+        ["brain-review", conversationId],
+        ["brain-attention"],
+        ["brain-review"],
+      ],
+      onSuccess: (data) => setResult(data),
+    },
+  );
+  const code = action ? chatRemovalCode(action, customerRef) : "";
+  const ready = action !== null && typed.trim().toLowerCase() === code;
+  const copy = action ? CHAT_ACTIONS[action] : null;
+  const removedTotal = result
+    ? Object.values(result.removed).reduce((sum, n) => sum + n, 0)
+    : 0;
+  return (
+    <div className="rounded-xl border border-danger/30 p-4">
+      <h3 className="text-sm font-semibold">Clear or delete this chat</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Removes the messages of this one chat. This cannot be undone.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" variant="danger" onClick={() => setAction("clear")}>
+          <Trash2 className="size-4" aria-hidden /> Clear chat
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => setAction("delete")}>
+          <Trash2 className="size-4" aria-hidden /> Delete chat
+        </Button>
+      </div>
+      <Dialog
+        open={action !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setAction(null);
+            setTyped("");
+            setResult(null);
+          }
+        }}
+      >
+        <DialogContent
+          title={result ? "Done" : (copy?.title ?? "")}
+          description={result ? undefined : copy?.detail}
+        >
+          {result ? (
+            <div
+              className="space-y-3 text-sm"
+              data-testid="chat-removal-result"
+            >
+              <p>
+                {result.action === "delete_chat"
+                  ? "The chat was deleted."
+                  : "The chat was cleared."}{" "}
+                {removedTotal} {removedTotal === 1 ? "record" : "records"}{" "}
+                removed.
+              </p>
+              <div className="flex justify-end">
+                <DialogClose asChild>
+                  <Button>Done</Button>
+                </DialogClose>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (ready && action) run.mutate(action);
+              }}
+            >
+              <Field
+                label={`Type "${code}" to confirm`}
+                hint="This is the customer reference shown in the review."
+                htmlFor="chat-removal-confirm"
+              >
+                <Input
+                  id="chat-removal-confirm"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </Field>
+              {run.isError ? (
+                <p className="text-sm text-danger" role="alert">
+                  {errorText(run.error)}
+                </p>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <DialogClose asChild>
+                  <Button type="button" variant="ghost">
+                    Cancel
+                  </Button>
+                </DialogClose>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  disabled={!ready}
+                  loading={run.isPending}
+                >
+                  {copy?.go}
+                </Button>
+              </div>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>
