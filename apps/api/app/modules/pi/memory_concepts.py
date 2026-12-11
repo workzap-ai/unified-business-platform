@@ -29,7 +29,7 @@ GROUPS: tuple[tuple[str, ...], ...] = (
     ("supplier", "vendor", "wholesaler", "distributor"),
     ("follower", "audience", "fan", "subscriber", "reach"),
     ("instagram", "facebook", "tiktok", "youtube", "social", "media"),
-    ("staff", "employee", "worker", "team", "member", "mulazim"),
+    ("staff", "employee", "worker", "member", "mulazim"),
     ("customer", "client", "buyer", "gahak"),
     ("delivery", "deliver", "courier", "shipping", "ship", "dispatch"),
     ("discount", "cheap", "cheaper", "rebate", "deal", "concession"),

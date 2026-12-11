@@ -22,7 +22,7 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.pi.evalkit import baselines, intelligence
+from app.modules.pi.evalkit import baselines, intelligence, memory_bench
 from app.modules.pi_saas.models import PiPlatformState
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,7 @@ def run_all(now: datetime | None = None) -> dict[str, Any]:
         "commit": commit(),
         "intelligence": _compact(intelligence.run()),
         "baselines": baselines.run(),
+        "memory_bench": memory_bench.run(),
     }
 
 
