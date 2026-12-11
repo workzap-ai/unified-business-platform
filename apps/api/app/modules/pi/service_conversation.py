@@ -109,6 +109,7 @@ from app.modules.pi import (
     think_prompt,
     third_party,
     turn_coverage,
+    turn_shape,
     turn_state,
     value_line,
     warmup,
@@ -1288,6 +1289,7 @@ def system_for(context: dict[str, Any]) -> str:
             + (owner_asks.RECALL_RULE if context.get("recall_asked") else "")
             + (owner_asks.SUGGEST_RULE if context.get("suggest_asked") else "")
             + (memory_block.SYSTEM_LINE if context.get("what_i_know") else "")
+            + (turn_shape.SYSTEM_LINE if context.get("reply_shape") else "")
             + (ledger.SYSTEM_LINE if context.get("stated_facts") else "")
             + (commitments.SYSTEM_LINE if context.get("owner_promises") else "")
             + (web_research.SYSTEM_LINE if context.get("research") else "")

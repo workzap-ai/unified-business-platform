@@ -74,6 +74,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_smart_turn",
                 "meeting_room_denoise",
                 "meeting_room_short",
+                "turn_shape",
                 "meeting_ground_figures",
                 "meeting_actions",
                 "stated_facts",
@@ -128,6 +129,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_smart_turn",  # a model's view of "finished" moves the turn-end pause
                 "meeting_room_denoise",  # steady background noise removed before speech-to-text
                 "meeting_room_short",  # spoken replies capped at two sentences, the rest written
+                "turn_shape",  # the reply shape follows the turn label (greeting, complaint, ...)
                 "meeting_actions",  # a proposed plan and draft recap after a reviewed meeting
             ):
                 ensure(type(brain.get(fast_flag, False)) is bool)

@@ -31,7 +31,16 @@ from app.ai.types import Message, TextPart, VideoPart
 from app.modules.business_settings.capabilities import business_permissions
 from app.modules.customers.service import CustomerService
 from app.modules.environments.models import Environment
-from app.modules.pi import constitution, latency, map_edit, outage, price_policy, turn_intent
+from app.modules.pi import (
+    constitution,
+    latency,
+    map_edit,
+    outage,
+    price_policy,
+    smalltalk,
+    turn_intent,
+    turn_shape,
+)
 from app.modules.pi.agents import AgentContext, run_specialists
 from app.modules.pi.configuration import seed_agents, settings_cache_for_turn, settings_row
 from app.modules.pi.graph import AGENTS, RouteState, keyword_intent, route_message
@@ -1664,6 +1673,26 @@ async def process_pi_event(ctx: dict[str, Any], event_id: str) -> None:
                     await raise_escalation(
                         session, scope, conversation, reason, escalation_question(reason), said
                     )
+        if service_context is not None and brain_on:
+            # What kind of turn this is steers the shape of the reply (tone and length only; every
+            # rule still applies). Off unless response_rules.brain.turn_shape is true.
+            if (policy.response_rules.get("brain") or {}).get("turn_shape") is True:
+                earlier_said = [
+                    str(h.get("text") or "")
+                    for h in service_context.get("history", [])
+                    if isinstance(h, dict) and h.get("role") == "customer"
+                ]
+                before = [t for t in earlier_said if t != typed]
+                shape = turn_shape.note(
+                    turn_intent.classify(typed, before).label,
+                    first_reply=not any(
+                        isinstance(h, dict) and h.get("role") == "ai"
+                        for h in service_context.get("history", [])
+                    ),
+                    listening=(conversation.flow_state or "S0_NEW") in smalltalk.LISTENING_STATES,
+                )
+                if shape:
+                    service_context["reply_shape"] = shape
         if service_context is not None:
             # Payment questions go to a person unless the business collects payments
             # through Pi; disputes still do (the composer must request a human).
