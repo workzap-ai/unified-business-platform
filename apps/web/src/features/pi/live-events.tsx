@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/components/ui/display";
 import { useSession } from "@/features/auth/session-provider";
+import { isDemo } from "@/lib/data-mode";
 import { API_BASE } from "@/services/api-client";
 import { piSpeedService } from "./speed-service";
 
@@ -138,7 +139,8 @@ export function LiveEventsProvider({
     };
 
     async function open() {
-      if (stopped || document.hidden) return;
+      // Demo mode has no API: the stream is never opened and pages keep polling demo data.
+      if (stopped || isDemo || document.hidden) return;
       try {
         const grant = await piSpeedService.ticket();
         if (stopped) return;
