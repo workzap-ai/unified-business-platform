@@ -73,6 +73,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_nvad",
                 "meeting_room_smart_turn",
                 "meeting_room_denoise",
+                "meeting_room_short",
                 "meeting_ground_figures",
                 "meeting_actions",
                 "stated_facts",
@@ -126,6 +127,7 @@ def validate_section(section: str, value: Any) -> None:
                 "meeting_room_nvad",  # a neural voice detector next to the loudness gate
                 "meeting_room_smart_turn",  # a model's view of "finished" moves the turn-end pause
                 "meeting_room_denoise",  # steady background noise removed before speech-to-text
+                "meeting_room_short",  # spoken replies capped at two sentences, the rest written
                 "meeting_actions",  # a proposed plan and draft recap after a reviewed meeting
             ):
                 ensure(type(brain.get(fast_flag, False)) is bool)

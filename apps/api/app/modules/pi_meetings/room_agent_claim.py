@@ -93,6 +93,7 @@ VOICE_FLAGS = {
     "meeting_room_nvad": "nvad",
     "meeting_room_smart_turn": "smart_turn",
     "meeting_room_denoise": "denoise",
+    "meeting_room_short": "short",
 }
 
 

@@ -28,6 +28,7 @@ from app.modules.pi.memory_ledger import redacted
 from app.modules.pi_meetings import (
     agent_voices,
     meeting_memory,
+    room_brief,
     room_denoise,
     room_heard,
     room_latency,
@@ -773,6 +774,7 @@ class RoomSpeech:
                 else:
                     state.history.append(voice.Said(False, heard))
                 return decision.reason
+            overflow = ""  # the part of a long reply that is written, not said
             block = self.what_i_know() if self.what_i_know else {}
             if decision.action == "disclose":
                 # a first name is asked about only when one customer is alone in the room: the
@@ -907,6 +909,9 @@ class RoomSpeech:
                         len(reply.text),
                     )
                     line = reply.text
+                    if "short" in state.settings.fast and not reply.fallback:
+                        # two sentences aloud; the rest is written in the transcript afterwards
+                        line, overflow = room_brief.cap(line)
                     if state.wants_solution and (reply.idea or line == voice.solution_line(lang)):
                         state.wants_solution = False  # answered
                     if reply.idea:
@@ -957,6 +962,8 @@ class RoomSpeech:
                 await self._persist()
                 return "cut_off"  # a disclosure that was cut off was not made: it is made again
             state.disclosed = True
+            if overflow and self.on_line:
+                await self.on_line(voice.PI_LABEL, overflow)  # what was not said aloud, in writing
             await self._persist()
             return "disclosed" if decision.action == "disclose" else "spoke"
 

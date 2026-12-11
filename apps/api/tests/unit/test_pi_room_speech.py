@@ -433,3 +433,38 @@ async def test_a_line_pi_was_cut_off_in_is_kept_only_as_far_as_it_was_heard():
     # the first line pi says is the disclosure; cut after a piece, only its start was heard
     assert spoken and all("What does your business do" not in line for line in spoken)
     assert spoken[0].endswith("\u2026") and spoken[0].startswith("Hi, I'm")
+
+
+async def test_with_the_short_flag_only_two_sentences_are_spoken_and_the_rest_is_written():
+    long = (
+        "That sounds slow to me. Waiting costs you time. "
+        "Many shops feel this. Which part hurts most?"
+    )
+    speech, manager, out, session = build(Manager(reply=long), intake=False)
+    session.settings = Settings(mode="speak", fast=frozenset({"short"}))
+    written = []
+
+    async def on_line(who, words):
+        written.append(words)
+
+    speech.on_line = on_line
+    await speech.on_turn(turn())  # the disclosure, said whole
+    written.clear()
+    await speech.on_turn(turn())
+    assert manager.tts[-1][0] == "That sounds slow to me. Which part hurts most?"
+    # the spoken line is recorded first, the written remainder after it
+    assert written[-2:] == [
+        "That sounds slow to me. Which part hurts most?",
+        "Waiting costs you time. Many shops feel this.",
+    ]
+
+
+async def test_without_the_flag_the_whole_reply_is_spoken():
+    long = (
+        "That sounds slow to me. Waiting costs you time. "
+        "Many shops feel this. Which part hurts most?"
+    )
+    speech, manager, out, session = build(Manager(reply=long))
+    await speech.on_turn(turn())
+    await speech.on_turn(turn())
+    assert manager.tts[-1][0] == long
