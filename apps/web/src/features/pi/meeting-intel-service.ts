@@ -454,6 +454,18 @@ export const meetingIntelService = {
   // What could happen next, from the reviewed findings, and a draft recap. A proposal only.
   actionPlan: (id: string) =>
     apiRequest("GET", `${BASE}/${id}/action-plan`, actionPlanSchema),
+  // A person sends the recap to the customer's conversation (once). Never automatic.
+  sendRecap: (id: string, text: string) =>
+    apiRequest(
+      "POST",
+      `${BASE}/${id}/send-recap`,
+      z.object({
+        message_id: z.string(),
+        status: z.string().catch(""),
+        again: z.boolean().catch(false),
+      }),
+      { body: { text } },
+    ),
   // Chapters pi made from the transcript, and the key moments (approved findings at their time).
   chapters: (id: string) =>
     apiRequest("GET", `${BASE}/${id}/chapters`, chaptersSchema),

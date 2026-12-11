@@ -227,7 +227,12 @@ function Body({ meeting }: { meeting: Detail }) {
               {can("pi.meetings.approve") && (
                 <MeetingShareSummary meeting={meeting} />
               )}
-              <MeetingActionPlan meetingId={meeting.id} />
+              <MeetingActionPlan
+                meetingId={meeting.id}
+                canSend={
+                  can("pi.meetings.approve") && meeting.customer_id !== null
+                }
+              />
               <MeetingDocuments meeting={meeting} />
               <Insights meeting={meeting} />
             </div>

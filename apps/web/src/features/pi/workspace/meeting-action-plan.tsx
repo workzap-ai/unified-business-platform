@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, ListChecks } from "lucide-react";
+import { Copy, ListChecks, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/display";
 import { Notice } from "@/components/app/states";
-import { useScopedQuery } from "@/hooks/use-scoped";
+import { Textarea } from "@/components/ui/input";
+import { useScopedMutation, useScopedQuery } from "@/hooks/use-scoped";
+import { ApiError } from "@/services/api-client";
 import {
   isPlanOff,
   meetingIntelService,
@@ -14,8 +16,9 @@ import {
 
 /**
  * Next steps from a reviewed meeting: what could happen, with the transcript lines each one came
- * from, and a draft recap to copy. It is a proposal only. Nothing here runs a tool or sends a
- * message; your team does that by hand. It only shows what your team already approved. Findings pi
+ * from, and a draft recap. It is a proposal only. Nothing here runs a tool, and nothing is sent
+ * until a person presses "Send to customer" (through the inbox's own reply path: the chat must be
+ * taken over and the customer must have written in the last 24 hours). It only shows what your team already approved. Findings pi
  * inferred are listed apart as suggestions and never become a step.
  *
  * Backend: apps/api/app/modules/pi_meetings/action_plan_routes.py (switched on by
@@ -34,6 +37,16 @@ const HOW: Record<string, string> = {
   create_staff_task: "Would become a team task",
   schedule_followup: "Would become a timed follow-up",
   write_note: "Would be kept as a note",
+};
+
+const REFUSED: Record<string, string> = {
+  TAKEOVER_REQUIRED:
+    "Take over the customer's conversation in the inbox first, then send.",
+  MESSAGE_WINDOW_CLOSED:
+    "The customer has not written in the last 24 hours, so WhatsApp does not allow a free message. Ask them to write first.",
+  MEETING_RECAP_REFUSED:
+    "A recap cannot carry a price, a question, an exclamation mark or an emoji.",
+  MEETING_NO_CONVERSATION: "This customer has no conversation to send to.",
 };
 
 function jump(line: number) {
@@ -73,13 +86,24 @@ function Row({ line }: { line: PlanLine }) {
   );
 }
 
-export function MeetingActionPlan({ meetingId }: { meetingId: string }) {
+export function MeetingActionPlan({
+  meetingId,
+  canSend,
+}: {
+  meetingId: string;
+  canSend: boolean;
+}) {
   const query = useScopedQuery(
     ["pi", "meeting-intel", meetingId, "action-plan"],
     () => meetingIntelService.actionPlan(meetingId),
     { retry: false },
   );
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
+  const [edited, setEdited] = useState<string | null>(null);
+  const send = useScopedMutation(
+    (words: string) => meetingIntelService.sendRecap(meetingId, words),
+    { toastErrors: false },
+  );
   if (query.isError && isPlanOff(query.error)) return null;
   const plan = query.data;
   if (query.isPending || !plan) return null;
@@ -91,9 +115,17 @@ export function MeetingActionPlan({ meetingId }: { meetingId: string }) {
     return null;
   }
 
+  const shown = edited ?? plan.recap_draft;
+  const failure =
+    send.error instanceof ApiError
+      ? (REFUSED[send.error.code ?? ""] ?? "Could not send. Try again.")
+      : send.error
+        ? "Could not send. Try again."
+        : "";
+
   async function copy() {
     try {
-      await navigator.clipboard.writeText(plan?.recap_draft ?? "");
+      await navigator.clipboard.writeText(shown);
       setCopied("yes");
     } catch {
       setCopied("no");
@@ -142,9 +174,38 @@ export function MeetingActionPlan({ meetingId }: { meetingId: string }) {
                 <Copy /> Copy
               </Button>
             </div>
-            <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-surface-muted p-2.5 font-sans text-sm">
-              {plan.recap_draft}
-            </pre>
+            <Textarea
+              aria-label="Recap the customer will read"
+              className="mt-1"
+              rows={8}
+              maxLength={900}
+              value={shown}
+              onChange={(e) => setEdited(e.target.value)}
+              disabled={Boolean(send.data)}
+            />
+            {canSend &&
+              (send.data ? (
+                <Notice tone="success">
+                  {send.data.again
+                    ? "This recap was already sent."
+                    : "Queued. It goes to the customer's WhatsApp now; the inbox shows if it was delivered."}
+                </Notice>
+              ) : (
+                <div className="mt-2 space-y-2">
+                  {failure && <Notice tone="warning">{failure}</Notice>}
+                  <Button
+                    loading={send.isPending}
+                    disabled={send.isPending || shown.trim().length === 0}
+                    onClick={() => send.mutate(shown.trim())}
+                  >
+                    <Send /> Send to customer
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Phone, card and ID numbers are taken out. Nothing is sent
+                    until you press the button.
+                  </p>
+                </div>
+              ))}
             <div role="status" aria-live="polite">
               {copied === "yes" && (
                 <Notice tone="info">Copied. Review it before you send.</Notice>

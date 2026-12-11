@@ -84,7 +84,7 @@ def due_in_days(due_text: str) -> int | None:
     return None
 
 
-def _unsafe(text: str) -> bool:
+def unsafe(text: str) -> bool:
     """A price, a question or a stray emoji: never written into a recap or a due time."""
     return bool(
         PRICE.search(text) or _EMOJI.search(text) or any(c in text for c in "?!\u061f\u00a1")
@@ -94,7 +94,7 @@ def _unsafe(text: str) -> bool:
 def _due(raw: str) -> str:
     """A due time that carries nothing but time: redacted, and dropped when it is not plain."""
     text = " ".join(redacted(raw, 40).split())
-    return "" if _unsafe(text) else text
+    return "" if unsafe(text) else text
 
 
 def _title(text: str) -> str:
@@ -162,13 +162,13 @@ def recap(plan: Plan) -> str:
     next_steps: list[str] = []
     for line in plan.lines:
         text = line.text
-        if not text or len(text) > RECAP_LINE_CAP or _unsafe(text):
+        if not text or len(text) > RECAP_LINE_CAP or unsafe(text):
             continue  # a price, a question, a stray emoji or a line too long to keep whole
         if line.kind == "decision":
             decided.append(text)
         elif line.kind in {"action", "commitment", "next_step"}:
             who = {"Customer": "You", "Staff": "We"}.get(line.owner.capitalize(), "")
-            when = f" ({line.due})" if line.due and not _unsafe(line.due) else ""
+            when = f" ({line.due})" if line.due and not unsafe(line.due) else ""
             next_steps.append(f"{who + ': ' if who else ''}{text}{when}")
     if not decided and not next_steps:
         return ""
