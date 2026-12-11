@@ -29,6 +29,7 @@ from app.modules.pi_meetings import (
     agent_voices,
     meeting_memory,
     room_denoise,
+    room_heard,
     room_latency,
     room_ledger,
     room_noise,
@@ -341,6 +342,7 @@ class RoomSpeech:
         # the public site's domain the screen look named, if any (set by the room agent)
         self.screen_site: Callable[[], str] = lambda: ""
         self._cut = asyncio.Event()
+        self._progress: tuple[int, float] = (0, 0.0)  # parts played whole, share of the next one
         self.speaking = False
         self._pre: dict[str, tuple[bytes, asyncio.Task[str]]] = {}  # early readings by speaker
         self._began = 0.0  # monotonic time pi began the line it is saying
@@ -1000,6 +1002,7 @@ class RoomSpeech:
         talking stops it at the next piece; a part that could not be made ends it there."""
         piece = int(TTS_RATE * 2 * PIECE_S) * 2  # bytes
         spoke = False
+        self._progress = (0, 0.0)
         loop = asyncio.get_running_loop()
         began = loop.time()
         n = 0
@@ -1014,6 +1017,7 @@ class RoomSpeech:
                 else:
                     audio = task.result()
                 if audio is None:
+                    self._progress = (index, 0.0)
                     return False, spoke
             assert audio is not None
             pcm = resample(audio, TTS_RATE, TTS_RATE * 2)
@@ -1022,6 +1026,7 @@ class RoomSpeech:
                 # someone may have started talking meanwhile
                 if self._cut.is_set() or self.someone_speaking() or await self._muted():
                     await self.out.flush()
+                    self._progress = (index, i / max(len(pcm), 1))
                     return False, spoke
                 await self.out.write(pcm[i : i + piece], TTS_RATE * 2)
                 if self.on_output is not None:
@@ -1098,10 +1103,13 @@ class RoomSpeech:
             self.session.last_spoke_at = self.clock()
             # the person's join name is spoken, never kept: the history and the transcript get
             # the line without it (rule-auditor, 2026-11-30)
-            kept = voice.without_name(line, self._greeted)
-            self.session.history.append(voice.Said(True, kept))
-            if self.on_line:
-                await self.on_line(voice.PI_LABEL, kept)
+            # a line that was cut keeps only the words that were heard (room_heard)
+            said_line = line if finished else room_heard.heard_text(parts, *self._progress)
+            kept = voice.without_name(said_line, self._greeted)
+            if kept:
+                self.session.history.append(voice.Said(True, kept))
+                if self.on_line:
+                    await self.on_line(voice.PI_LABEL, kept)
         if not spoke:
             return "none"
         return "complete" if finished else "cut"

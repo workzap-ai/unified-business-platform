@@ -416,3 +416,20 @@ async def test_a_short_real_answer_made_of_prompt_words_is_kept():
     for heard in ("Lahore", "pi", "Lahore Karachi"):
         speech, _, _, _ = build(Manager(heard=heard))
         assert await speech.hear(Turn("g_1", b"\x10\x00" * 48000, 48000, 0.0, 1.0)) == heard
+
+
+async def test_a_line_pi_was_cut_off_in_is_kept_only_as_far_as_it_was_heard():
+    """pi must not believe it told the customer words they never heard (room_heard)."""
+    speech, manager, out, session = build()
+
+    class CutOut(Out):
+        async def write(self, pcm, rate):
+            await super().write(pcm, rate)
+            speech.barge_in()
+
+    speech.out = CutOut()
+    await speech.on_turn(turn())
+    spoken = [h.text for h in session.history if h.pi]
+    # the first line pi says is the disclosure; cut after a piece, only its start was heard
+    assert spoken and all("What does your business do" not in line for line in spoken)
+    assert spoken[0].endswith("\u2026") and spoken[0].startswith("Hi, I'm")
