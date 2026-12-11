@@ -527,7 +527,7 @@ def test_a_very_long_repeated_word_string_is_flagged_and_fast(unit) -> None:
 
 def test_the_growth_check_fails_on_a_quadratic_mutant() -> None:
     def quadratic(i):
-        n = 4000 + i
+        n = 6000 + i  # large enough that a fast CI machine still exceeds the budget
         return sum(1 for _ in range(n) for _ in range(n))  # the cost of a quadratic parser
 
     assert best_of(quadratic, 2) > 5 * time_budget()

@@ -55,7 +55,8 @@ services:
       test: ["CMD", "arq", "app.worker.WorkerSettings", "--check"]
       interval: 20s
       timeout: 5s
-      retries: 3
+      retries: 5
+      start_period: 40s  # the first jobs fire at boot; allow the loop to settle before judging it
   web:
     build:
       context: ./apps/web
