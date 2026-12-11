@@ -82,3 +82,37 @@ def test_the_recap_has_no_price_question_name_or_inferred_line():
 def test_no_recap_when_nothing_safe_was_agreed():
     assert ap.recap(ap.build([item("decision", "Price is Rs 5000")])) == ""
     assert ap.recap(ap.build([])) == ""
+
+
+def test_a_due_time_with_a_price_or_question_is_dropped_everywhere():
+    plan = ap.build([item("action", "Send the design", owner="Staff", due="by Rs 5000?")])
+    assert plan.lines[0].due == "" and "5000" not in ap.recap(plan)
+    assert "(" not in ap.recap(plan)
+
+
+def test_a_name_is_never_the_owner_and_a_phone_number_is_redacted_in_every_field():
+    line = ap.build(
+        [item("action", "Call 0300 1234567 about the logo", owner="Ahmed", due="0300 1234567")]
+    ).lines[0]
+    assert line.owner == "" and "assignee_role" not in line.params
+    assert "1234567" not in line.text and "1234567" not in str(line.params) + line.due
+
+
+def test_a_stated_item_with_a_price_gets_no_tool_and_no_recap_line():
+    plan = ap.build(
+        [item("action", "Send the quote of Rs 5,000"), item("decision", "Pay 50 hazaar")]
+    )
+    assert [line.tool for line in plan.lines] == ["", ""]
+    assert "price" in plan.lines[0].note and ap.recap(plan) == ""
+
+
+def test_a_long_line_is_left_out_of_the_recap_not_cut():
+    long = "We agreed to start with the shop page and " + "keep going " * 40 + "but not the blog"
+    plan = ap.build([item("decision", long), item("decision", "Go live on 15 March")])
+    text = ap.recap(plan)
+    assert "Go live on 15 March" in text and "keep going" not in text
+
+
+def test_urdu_question_marks_are_kept_out_of_the_recap():
+    plan = ap.build([item("decision", "کیا ہم کل ملیں؟"), item("decision", "Go live on 15 March")])
+    assert "کیا" not in ap.recap(plan)

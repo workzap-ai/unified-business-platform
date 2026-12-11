@@ -231,6 +231,23 @@ export type MeetingDocument = z.infer<typeof documentSchema>;
 
 const BASE = "/pi/meeting-intel";
 
+const planLineSchema = z.object({
+  kind: z.string(),
+  text: z.string(),
+  refs: z.array(z.number()).catch([]),
+  tool: z.string().catch(""),
+  owner: z.string().catch(""),
+  due: z.string().catch(""),
+  note: z.string().catch(""),
+});
+export type PlanLine = z.infer<typeof planLineSchema>;
+export const actionPlanSchema = z.object({
+  lines: z.array(planLineSchema).catch([]),
+  suggestions: z.array(planLineSchema).catch([]),
+  recap_draft: z.string().catch(""),
+});
+export type ActionPlan = z.infer<typeof actionPlanSchema>;
+
 export const meetingIntelService = {
   // Send pi to a call. The person confirms everyone in the call will be told pi is an AI notetaker.
   sendBot: (input: {
@@ -434,6 +451,9 @@ export const meetingIntelService = {
           .catch([]),
       }),
     ),
+  // What could happen next, from the reviewed findings, and a draft recap. A proposal only.
+  actionPlan: (id: string) =>
+    apiRequest("GET", `${BASE}/${id}/action-plan`, actionPlanSchema),
   // Chapters pi made from the transcript, and the key moments (approved findings at their time).
   chapters: (id: string) =>
     apiRequest("GET", `${BASE}/${id}/chapters`, chaptersSchema),
@@ -633,6 +653,11 @@ export const meetingIntelService = {
 /** The feature is off until the workspace switches it on (response_rules.brain.meeting_intel). */
 export function isSwitchedOff(error: unknown): boolean {
   return error instanceof ApiError && error.code === "MEETING_INTEL_OFF";
+}
+
+/** The action plan is off until brain.meeting_actions is switched on. */
+export function isPlanOff(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "MEETING_ACTIONS_OFF";
 }
 
 /** "1:05" for a position in a recording; "" when the transcript has no timing (an import). */

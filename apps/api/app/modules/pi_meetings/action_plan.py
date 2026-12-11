@@ -31,6 +31,9 @@ from app.modules.pi_meetings.insight_rules import PRICE
 REVIEWED = frozenset({"approved", "edited"})
 TITLE_WORDS = 8
 RECAP_LINES = 6
+TEXT_CAP = 600
+RECAP_LINE_CAP = 300  # a longer line is left out of the recap, never cut mid-sentence
+ROLES = {"customer": "Customer", "staff": "Staff"}
 _EMOJI = re.compile("[\U0001f300-\U0001faff☀-➿]")
 _DAYS = re.compile(r"\bin\s+(\d{1,2})\s+days?\b", re.IGNORECASE)
 _RELATIVE = (
@@ -81,26 +84,45 @@ def due_in_days(due_text: str) -> int | None:
     return None
 
 
+def _unsafe(text: str) -> bool:
+    """A price, a question or a stray emoji: never written into a recap or a due time."""
+    return bool(
+        PRICE.search(text) or _EMOJI.search(text) or any(c in text for c in "?!\u061f\u00a1")
+    )
+
+
+def _due(raw: str) -> str:
+    """A due time that carries nothing but time: redacted, and dropped when it is not plain."""
+    text = " ".join(redacted(raw, 40).split())
+    return "" if _unsafe(text) else text
+
+
 def _title(text: str) -> str:
     return " ".join(text.split()[:TITLE_WORDS])
 
 
 def _line(item: Item) -> Line:
     params: dict[str, Any]
-    base = Line(item.kind, item.text, item.segment_refs, owner=item.owner_label, due=item.due_text)
+    text = " ".join(redacted(item.text, TEXT_CAP).split())
+    owner = ROLES.get(item.owner_label.strip().lower(), "")  # a name is never an owner
+    due = _due(item.due_text)
+    base = Line(item.kind, text, item.segment_refs, owner=owner, due=due)
+    if PRICE.search(text) and item.kind != "question":
+        base.note = "it carries a price: a person writes that, so no step is proposed"
+        return base
     if item.kind in {"action", "commitment"}:
-        tool, params = "create_staff_task", {"title": _title(item.text), "detail": item.text}
-        if item.owner_label:
-            params["assignee_role"] = item.owner_label.lower()
+        tool, params = "create_staff_task", {"title": _title(text), "detail": text}
+        if owner:
+            params["assignee_role"] = owner.lower()
     elif item.kind == "next_step":
-        days = due_in_days(item.due_text)
+        days = due_in_days(due)
         if days is not None:
-            tool, params = "schedule_followup", {"note": item.text, "due_in_days": days}
+            tool, params = "schedule_followup", {"note": text, "due_in_days": days}
         else:
-            tool, params = "create_staff_task", {"title": _title(item.text), "detail": item.text}
+            tool, params = "create_staff_task", {"title": _title(text), "detail": text}
             base.note = "no plain due time was stated, so it is a task, not a timed follow-up"
     elif item.kind == "decision":
-        tool, params = "write_note", {"text": item.text}
+        tool, params = "write_note", {"text": text}
     elif item.kind == "question":
         base.note = "a person answers this: it becomes a staff request, not a tool call"
         return base
@@ -122,7 +144,12 @@ def build(items: Sequence[Item]) -> Plan:
             continue
         if item.basis != "stated":
             plan.suggestions.append(
-                Line(item.kind, item.text, item.segment_refs, note="a suggestion: never acts")
+                Line(
+                    item.kind,
+                    " ".join(redacted(item.text, TEXT_CAP).split()),
+                    item.segment_refs,
+                    note="a suggestion: never acts",
+                )
             )
             continue
         plan.lines.append(_line(item))
@@ -134,14 +161,14 @@ def recap(plan: Plan) -> str:
     decided: list[str] = []
     next_steps: list[str] = []
     for line in plan.lines:
-        text = " ".join(redacted(line.text, 200).split())
-        if not text or PRICE.search(text) or _EMOJI.search(text) or "?" in text or "!" in text:
-            continue  # a price, a question or a stray emoji never goes into a recap
+        text = line.text
+        if not text or len(text) > RECAP_LINE_CAP or _unsafe(text):
+            continue  # a price, a question, a stray emoji or a line too long to keep whole
         if line.kind == "decision":
             decided.append(text)
         elif line.kind in {"action", "commitment", "next_step"}:
             who = {"Customer": "You", "Staff": "We"}.get(line.owner.capitalize(), "")
-            when = f" ({line.due})" if line.due else ""
+            when = f" ({line.due})" if line.due and not _unsafe(line.due) else ""
             next_steps.append(f"{who + ': ' if who else ''}{text}{when}")
     if not decided and not next_steps:
         return ""

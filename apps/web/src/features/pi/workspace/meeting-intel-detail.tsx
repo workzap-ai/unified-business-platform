@@ -55,6 +55,7 @@ import { MeetingDocuments } from "./meeting-documents";
 import { MeetingShareSummary } from "./meeting-share-summary";
 import { MeetingRecordingPlayer } from "./meeting-recording-player";
 import { MeetingChapters } from "./meeting-chapters";
+import { MeetingActionPlan } from "./meeting-action-plan";
 import {
   Accent,
   GroupHeading,
@@ -226,6 +227,7 @@ function Body({ meeting }: { meeting: Detail }) {
               {can("pi.meetings.approve") && (
                 <MeetingShareSummary meeting={meeting} />
               )}
+              <MeetingActionPlan meetingId={meeting.id} />
               <MeetingDocuments meeting={meeting} />
               <Insights meeting={meeting} />
             </div>
