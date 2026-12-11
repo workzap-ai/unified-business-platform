@@ -53,8 +53,22 @@ RECALL_CASES: list[tuple[str, str, str]] = [
     ("paraphrase", "did they turn down building software for phones", "r8"),
     ("paraphrase", "how do they settle what they owe vendors", "r11"),
     ("paraphrase", "how big is their social media audience", "r12"),
+    # held out: written (2026-12-11) before the concept lexicon in memory_concepts.py was built,
+    # and never used to tune it; the honest measure of paraphrase recall
+    ("heldout", "what products do they offer", "r1"),
+    ("heldout", "advertising spend per month", "r2"),
+    ("heldout", "when do they face shortages", "r3"),
+    ("heldout", "how many employees do they have", "r5"),
+    ("heldout", "how long does shipping take", "r6"),
+    ("heldout", "when should we ring them", "r7"),
+    ("heldout", "do they want software for phones", "r8"),
+    ("heldout", "buyers want cheaper prices for large quantities", "r9"),
+    ("heldout", "plans for a new location", "r10"),
+    ("heldout", "how are vendors paid", "r11"),
+    ("heldout", "how many fans on social media", "r12"),
+    ("heldout", "maal kis cheez ka bechte hain", "r1"),
 ]
-RECALL_CLASSES = ("exact", "variant", "roman", "paraphrase")
+RECALL_CLASSES = ("exact", "variant", "roman", "paraphrase", "heldout")
 
 # --- turn intent: (expected label, message, has an earlier line) --------------------------------
 INTENT_PREV = ["our white shirt stock runs out every Thursday"]

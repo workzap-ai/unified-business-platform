@@ -24,12 +24,15 @@ It never drops a record by itself and never changes one: it only decides the ord
 Everything here is data handling; the rules about what pi may say stay where they were.
 """
 
+import functools
 import math
 import re
 from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from typing import Any
+
+from app.modules.pi import memory_concepts
 
 WORD = re.compile(r"\w+", re.UNICODE)
 # words that say nothing about which record matters (English, plus common Roman Urdu glue words)
@@ -77,6 +80,7 @@ RELEVANCE = 4.0  # how much matching the message weighs next to status and sourc
 RECENT = 0.25  # the most a newer date can add
 SAME = 0.85  # share of words two records must share to be the same thing said twice
 SAME_SIZE = 0.6  # and the shorter one must be at least this share of the longer one
+CONCEPT = 0.6  # a word that meets a record only by meaning (memory_concepts), below a real match
 FUZZY_MIN = 0.5  # trigram overlap at which two different spellings count as one word
 FUZZY_LEN = 4  # shorter words are never matched loosely ("hai" must not meet "hain")
 
@@ -146,6 +150,21 @@ def credit(word: str, vocabulary: set[str]) -> float:
     return best
 
 
+@functools.cache
+def _concepts() -> dict[str, frozenset[int]]:
+    return memory_concepts.build(stem)
+
+
+def meaning_credit(word: str, vocabulary: set[str]) -> float:
+    """CONCEPT when `word` and a word of `vocabulary` name the same business concept ("vendor"
+    and "supplier", "spend" and "budget"); else 0. Used only when the spelling did not match."""
+    index = _concepts()
+    mine = index.get(word)
+    if not mine:
+        return 0.0
+    return CONCEPT if any(index.get(other, frozenset()) & mine for other in vocabulary) else 0.0
+
+
 def _similar(a: set[str], b: set[str]) -> bool:
     if not (a and b) or min(len(a), len(b)) / max(len(a), len(b)) < SAME_SIZE:
         return False  # a short record inside a long one is its own record
@@ -186,7 +205,7 @@ def order(
         loops_first = [r for r in items if _is_open(r)][:OPEN_MAX]
         return loops_first + [r for r in items if not any(r is x for x in loops_first)]
     words = [set(tokens(str(r.get("text") or ""))) for r in items]
-    near = [{w: credit(w, ws) for w in asked} for ws in words]
+    near = [{w: credit(w, ws) or meaning_credit(w, ws) for w in asked} for ws in words]
     seen = Counter(w for row in near for w, c in row.items() if c > 0)
     total = len(items)
     # rare words weigh more: a word in every record tells nothing, a word in one is a pointer
