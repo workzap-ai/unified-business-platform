@@ -183,8 +183,11 @@ def lines(items: list[dict[str, str]] | None) -> list[str]:
     ]
 
 
-async def sweep(ctx: dict[str, Any]) -> None:
-    """Daily cron: run the watch for each workspace that turned it on and is due."""
+async def sweep_research_watch(ctx: dict[str, Any]) -> None:
+    """Daily cron: run the watch for each workspace that turned it on and is due.
+
+    The name must be unique among the worker's jobs: while it was `sweep`, the team board's own
+    `sweep` replaced it in arq's job table and this cron never ran."""
     from app.integrations.http import OutboundClient
 
     async with ctx["sessions"]() as session:

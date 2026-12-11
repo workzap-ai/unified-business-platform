@@ -14,11 +14,11 @@ from app.core.logging import configure_logging
 from app.integrations.jobs import JOBS as INTEGRATION_JOBS
 from app.integrations.jobs import integrations_sweep
 from app.modules.pi.check_in import sweep_check_ins
-from app.modules.pi.evalkit.history import sweep as sweep_evaluations
+from app.modules.pi.evalkit.history import sweep_evaluations
 from app.modules.pi.followups import sweep_followups
 from app.modules.pi.knowledge_jobs import index_document, sweep_knowledge
 from app.modules.pi.live_events import heartbeat as events_heartbeat
-from app.modules.pi.research_watch import sweep as sweep_research_watch
+from app.modules.pi.research_watch import sweep_research_watch
 from app.modules.pi.runtime import process_pi_event, send_pi_message, sweep_pi
 from app.modules.pi.semantic import embed_document
 from app.modules.pi.session_snapshot import sweep_session_snapshots

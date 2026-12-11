@@ -77,8 +77,11 @@ async def record(session: AsyncSession, result: dict[str, Any]) -> list[dict[str
     return runs
 
 
-async def sweep(ctx: dict[str, Any]) -> None:
-    """Daily cron: run the free suites and store the numbers. Never raises."""
+async def sweep_evaluations(ctx: dict[str, Any]) -> None:
+    """Daily cron: run the free suites and store the numbers. Never raises.
+
+    The name must be unique among the worker's jobs: arq names a cron after its function, and two
+    jobs called `sweep` stop the worker from starting."""
     try:
         result = await asyncio.to_thread(run_all)  # CPU only: keep the worker loop free
         async with ctx["sessions"]() as session:
