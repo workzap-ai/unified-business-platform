@@ -51,7 +51,7 @@
     "recharts": "^3.10.1",
     "sonner": "^2.0.0",
     "tailwind-merge": "^3.0.0",
-    "zod": "^4.0.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
