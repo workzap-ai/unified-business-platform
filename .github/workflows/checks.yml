@@ -84,7 +84,14 @@ jobs:
         with:
           node-version: "22"
       # Known-vulnerability audit of the exact locked dependency sets.
-      - run: pipx run pip-audit --strict --disable-pip -r apps/api/requirements.lock
+      # Accepted exception (owner decision 2026-12-11), REVIEW BY 2027-01-10: orjson
+      # PYSEC-2026-4403..4406 affect every release up to 3.13.0 (no fix yet). orjson comes in
+      # only through langgraph-sdk and langsmith; our code never imports it. Remove these
+      # ignores as soon as a fixed orjson exists.
+      - run: >-
+          pipx run pip-audit --strict --disable-pip -r apps/api/requirements.lock
+          --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+          --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       - run: npm audit --omit=dev --audit-level=high
         working-directory: apps/web
   repo-health:
